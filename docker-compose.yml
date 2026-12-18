@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: convo-postgres
+    environment:
+      POSTGRES_USER: convo
+      POSTGRES_PASSWORD: convo_dev_password
+      POSTGRES_DB: convo
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U convo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: convo-backend
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://convo:convo_dev_password@postgres:5432/convo
+      LOCAL_STORAGE_PATH: /app/data/storage
+      MODEL_CACHE_DIR: /app/data/models
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000,http://localhost
+    volumes:
+      - ./data/storage:/app/data/storage
+      - ./data/models:/app/data/models
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: convo-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
