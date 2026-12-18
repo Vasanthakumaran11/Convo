@@ -1,0 +1,84 @@
+"""Application configuration loaded from environment variables."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Centralized application settings driven by environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # Application
+    app_name: str = "Convo Audio Intelligence"
+    app_env: Literal["development", "staging", "production"] = "development"
+    debug: bool = True
+    log_level: str = "INFO"
+    api_v1_prefix: str = "/api/v1"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Database
+    database_url: str = "sqlite:///./data/convo.db"
+
+    # Storage
+    storage_backend: Literal["local"] = "local"
+    local_storage_path: Path = Path("./data/storage")
+    max_upload_size_mb: int = 500
+    allowed_audio_extensions: tuple[str, ...] = (
+        ".wav",
+        ".mp3",
+        ".m4a",
+        ".flac",
+        ".ogg",
+        ".webm",
+        ".aac",
+        ".opus",
+    )
+
+    # Model Cache & Offline Mode
+    model_cache_dir: Path = Path("./data/models")
+    hf_hub_offline: bool = False
+
+    # Compute & Hardware
+    device: Literal["auto", "cuda", "cpu"] = "auto"
+    low_vram_mode: bool = True
+
+    # Phase 1: Speech Recognition (faster-whisper)
+    whisper_model_size: str = "large-v3-turbo"
+    whisper_compute_type: Literal["auto", "float16", "int8_float16", "int8", "float32"] = "auto"
+    whisper_beam_size: int = Field(default=5, ge=1, le=10)
+    whisper_vad_filter: bool = True
+
+    # Phase 1: Audio Understanding (Qwen2-Audio-7B-Instruct)
+    enable_audio_understanding: bool = True
+    qwen_audio_model_id: str = "Qwen/Qwen2-Audio-7B-Instruct"
+    qwen_quantization: Literal["auto", "4bit", "8bit", "none"] = "auto"
+    qwen_chunk_seconds: int = Field(default=28, ge=5, le=30)
+
+    @field_validator("local_storage_path", "model_cache_dir", mode="before")
+    @classmethod
+    def _coerce_path(cls, value: str | Path) -> Path:
+        return Path(value)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def max_upload_size_bytes(self) -> int:
+        return self.max_upload_size_mb * 1024 * 1024
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached Settings instance."""
+    return Settings()

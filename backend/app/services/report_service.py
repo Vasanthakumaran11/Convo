@@ -1,0 +1,182 @@
+"""Report serialization, unified timeline construction, and export formatting."""
+
+from __future__ import annotations
+
+import json
+
+from app.db.models import AnalysisReport, AudioFile, ProcessingJob
+from app.schemas.report import (
+    AnalysisReportResponse,
+    AudioEventResponse,
+    TimelineEntry,
+    TranscriptSegmentResponse,
+)
+
+
+def _format_srt_timestamp(seconds: float) -> str:
+    millis = int(round(max(0.0, seconds) * 1000))
+    hours, rem = divmod(millis, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def _format_mmss(seconds: float) -> str:
+    total = int(max(0.0, seconds))
+    mins, secs = divmod(total, 60)
+    return f"{mins:02d}:{secs:02d}"
+
+
+class ReportService:
+    """Builds AnalysisReportResponse and exports reports in multiple formats."""
+
+    def build_report_response(
+        self, job: ProcessingJob, audio: AudioFile, report: AnalysisReport
+    ) -> AnalysisReportResponse:
+        segments = [
+            TranscriptSegmentResponse(
+                id=seg.id,
+                segment_index=seg.segment_index,
+                start_time=seg.start_time,
+                end_time=seg.end_time,
+                text=seg.text,
+                language=seg.language,
+                confidence=seg.confidence,
+                speaker_id=seg.speaker_id,
+                speaker_label=seg.speaker.speaker_label if seg.speaker else None,
+                is_overlapping=seg.is_overlapping,
+            )
+            for seg in job.segments
+        ]
+
+        events = [
+            AudioEventResponse(
+                id=ev.id,
+                category=ev.category,
+                label=ev.label,
+                start_time=ev.start_time,
+                end_time=ev.end_time,
+                confidence=ev.confidence,
+                source_type=ev.source_type,
+                description=ev.description,
+            )
+            for ev in job.events
+        ]
+
+        timeline: list[TimelineEntry] = []
+        for seg in segments:
+            timeline.append(
+                TimelineEntry(
+                    id=seg.id,
+                    entry_type="speech",
+                    start_time=seg.start_time,
+                    end_time=seg.end_time,
+                    label=seg.speaker_label or "Speech",
+                    content=seg.text,
+                    confidence=seg.confidence,
+                    source_type="verified_detection",
+                    is_overlapping=seg.is_overlapping,
+                )
+            )
+        for ev in events:
+            timeline.append(
+                TimelineEntry(
+                    id=ev.id,
+                    entry_type="audio_event",
+                    start_time=ev.start_time,
+                    end_time=ev.end_time,
+                    label=ev.label,
+                    content=ev.description or ev.category,
+                    confidence=ev.confidence,
+                    source_type=ev.source_type,
+                    is_overlapping=True,
+                )
+            )
+        timeline.sort(key=lambda item: (item.start_time, item.end_time))
+
+        return AnalysisReportResponse(
+            id=report.id,
+            job_id=job.id,
+            audio_file_id=audio.id,
+            original_filename=audio.original_filename,
+            duration_seconds=audio.duration_seconds,
+            detected_language=report.detected_language,
+            language_probability=report.language_probability,
+            full_transcript=report.full_transcript,
+            audio_description=report.audio_description,
+            summary=report.summary,
+            acoustic_environment=report.acoustic_environment,
+            verified_detections=report.verified_detections_json,
+            inferred_interpretations=report.inferred_interpretations_json,
+            processing_metrics=report.processing_metrics_json,
+            segments=segments,
+            events=events,
+            timeline=timeline,
+            created_at=report.created_at,
+        )
+
+    def export_report(self, report_resp: AnalysisReportResponse, fmt: str) -> tuple[str, str, str]:
+        """Return (content, media_type, filename) for json|txt|srt|md."""
+        base_name = report_resp.original_filename.rsplit(".", 1)[0]
+        fmt_lower = fmt.lower()
+
+        if fmt_lower == "json":
+            return (
+                json.dumps(report_resp.model_dump(mode="json"), indent=2),
+                "application/json",
+                f"{base_name}_report.json",
+            )
+
+        if fmt_lower == "srt":
+            lines = []
+            for idx, seg in enumerate(report_resp.segments, start=1):
+                lines.append(str(idx))
+                lines.append(
+                    f"{_format_srt_timestamp(seg.start_time)} --> {_format_srt_timestamp(seg.end_time)}"
+                )
+                lines.append(seg.text)
+                lines.append("")
+            return "\n".join(lines), "text/plain; charset=utf-8", f"{base_name}.srt"
+
+        if fmt_lower == "txt":
+            lines = [
+                f"Convo Audio Intelligence Report: {report_resp.original_filename}",
+                f"Language: {report_resp.detected_language or 'unknown'}",
+                "",
+                "=== SUMMARY ===",
+                report_resp.summary,
+                "",
+                "=== VERIFIED TRANSCRIPT ===",
+            ]
+            for seg in report_resp.segments:
+                lines.append(
+                    f"[{_format_mmss(seg.start_time)} - {_format_mmss(seg.end_time)}] {seg.text}"
+                )
+            lines.extend(["", "=== AUDIO UNDERSTANDING (MODEL INTERPRETATION) ===", report_resp.audio_description])
+            return "\n".join(lines), "text/plain; charset=utf-8", f"{base_name}_report.txt"
+
+        # Default: Markdown
+        lines = [
+            f"# Audio Intelligence Report — {report_resp.original_filename}",
+            "",
+            f"- **Detected Language:** `{report_resp.detected_language or 'unknown'}`",
+            f"- **Duration:** {report_resp.duration_seconds or 0:.1f}s",
+            f"- **Acoustic Environment:** {report_resp.acoustic_environment or 'N/A'}",
+            "",
+            "## Summary",
+            report_resp.summary,
+            "",
+            "## Verified Speech Transcript",
+        ]
+        for seg in report_resp.segments:
+            lines.append(
+                f"- **{_format_mmss(seg.start_time)}–{_format_mmss(seg.end_time)}**: {seg.text}"
+            )
+        lines.extend(
+            [
+                "",
+                "## Audio Content Understanding (Inferred)",
+                report_resp.audio_description,
+            ]
+        )
+        return "\n".join(lines), "text/markdown; charset=utf-8", f"{base_name}_report.md"
