@@ -74,3 +74,17 @@ class AnalysisReportResponse(BaseModel):
     events: list[AudioEventResponse] = Field(default_factory=list)
     timeline: list[TimelineEntry] = Field(default_factory=list)
     created_at: datetime
+
+
+class AudioQuestionRequest(BaseModel):
+    """User question about an analyzed audio recording."""
+
+    question: str = Field(..., min_length=2, max_length=1000)
+
+
+class AudioQuestionResponse(BaseModel):
+    """Answer returned by Eureka-Audio-Instruct."""
+
+    question: str
+    answer: str
+    model: str = "Eureka-Audio-Instruct"

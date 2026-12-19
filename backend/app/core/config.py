@@ -8,6 +8,17 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _resolve_project_root() -> Path:
+    """Return repository root locally, or current working directory in container."""
+    file_path = Path(__file__).resolve()
+    if len(file_path.parents) > 3 and (file_path.parents[3] / "backend").is_dir():
+        return file_path.parents[3]
+    return Path.cwd()
+
+
+PROJECT_ROOT = _resolve_project_root()
+
+
 class Settings(BaseSettings):
     """Centralized application settings driven by environment variables."""
 
@@ -58,16 +69,27 @@ class Settings(BaseSettings):
     whisper_beam_size: int = Field(default=5, ge=1, le=10)
     whisper_vad_filter: bool = True
 
-    # Phase 1: Audio Understanding (Qwen2-Audio-7B-Instruct)
+    # Phase 1: Audio Understanding (Eureka-Audio-Instruct)
     enable_audio_understanding: bool = True
-    qwen_audio_model_id: str = "Qwen/Qwen2-Audio-7B-Instruct"
-    qwen_quantization: Literal["auto", "4bit", "8bit", "none"] = "auto"
-    qwen_chunk_seconds: int = Field(default=28, ge=5, le=30)
+    eureka_audio_model_id: str = "cslys1999/Eureka-Audio-Instruct"
+    eureka_quantization: Literal["auto", "4bit", "none"] = "auto"
+    eureka_chunk_seconds: int = Field(default=30, ge=5, le=30)
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _resolve_sqlite_url(cls, value: str) -> str:
+        if isinstance(value, str) and value.startswith("sqlite:///./"):
+            rel_path = value.replace("sqlite:///./", "", 1)
+            return f"sqlite:///{(PROJECT_ROOT / rel_path).resolve().as_posix()}"
+        return value
 
     @field_validator("local_storage_path", "model_cache_dir", mode="before")
     @classmethod
     def _coerce_path(cls, value: str | Path) -> Path:
-        return Path(value)
+        path = Path(value)
+        if not path.is_absolute():
+            return (PROJECT_ROOT / path).resolve()
+        return path
 
     @property
     def cors_origin_list(self) -> list[str]:

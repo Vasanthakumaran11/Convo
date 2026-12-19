@@ -6,6 +6,9 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
+
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ModelInferenceError
 from app.core.logging import get_logger
@@ -51,8 +54,13 @@ class TranscriptionService:
         """Transcribe normalized 16kHz mono WAV audio with timestamps."""
         model = self.model_manager.get_whisper_model()
         try:
+            # Load normalized 16kHz mono WAV via soundfile to avoid PyAV >=19 metadata_errors incompatibility
+            audio_data, _ = sf.read(str(wav_path), dtype="float32", always_2d=False)
+            if audio_data.ndim > 1:
+                audio_data = np.mean(audio_data, axis=1, dtype=np.float32)
+
             raw_segments, info = model.transcribe(
-                str(wav_path),
+                audio_data,
                 language=language,
                 beam_size=self.settings.whisper_beam_size,
                 vad_filter=self.settings.whisper_vad_filter,

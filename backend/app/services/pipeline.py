@@ -107,24 +107,24 @@ class Phase1Pipeline:
             )
         db.commit()
 
-        # Stage 3: Holistic Audio Understanding (Qwen2-Audio-7B-Instruct)
+        # Stage 3: Holistic Audio Understanding (Eureka-Audio-Instruct)
         report_progress(
             "understanding",
             65.0,
             "audio_understanding",
-            "Analyzing acoustic context and non-speech events (Qwen2-Audio)...",
+            "Analyzing acoustic context and non-speech events (Eureka-Audio-Instruct)...",
         )
-        t_qwen = time.perf_counter()
-        enable_qwen = (job.model_config_json or {}).get("enable_audio_understanding")
-        qwen_result = self.understanding.analyze(
+        t_eureka = time.perf_counter()
+        enable_eureka = (job.model_config_json or {}).get("enable_audio_understanding")
+        eureka_result = self.understanding.analyze(
             Path(norm_path),
             transcript_text=stt_result.full_transcript,
-            enable_override=enable_qwen,
+            enable_override=enable_eureka,
         )
-        metrics["audio_understanding_seconds"] = round(time.perf_counter() - t_qwen, 3)
-        metrics["audio_understanding_enabled"] = qwen_result.enabled
+        metrics["audio_understanding_seconds"] = round(time.perf_counter() - t_eureka, 3)
+        metrics["audio_understanding_enabled"] = eureka_result.enabled
 
-        for ev in qwen_result.events:
+        for ev in eureka_result.events:
             db.add(
                 AudioEvent(
                     job_id=job.id,
@@ -147,9 +147,9 @@ class Phase1Pipeline:
             detected_language=stt_result.detected_language,
             language_probability=stt_result.language_probability,
             full_transcript=stt_result.full_transcript,
-            audio_description=qwen_result.audio_description,
-            summary=qwen_result.summary,
-            acoustic_environment=qwen_result.acoustic_environment,
+            audio_description=eureka_result.audio_description,
+            summary=eureka_result.summary,
+            acoustic_environment=eureka_result.acoustic_environment,
             verified_detections_json={
                 "speech_segments_count": len(stt_result.segments),
                 "detected_language": stt_result.detected_language,
@@ -158,10 +158,10 @@ class Phase1Pipeline:
                 "note": "Speech segments and timestamps are verified outputs from faster-whisper.",
             },
             inferred_interpretations_json={
-                "model": "Qwen2-Audio-7B-Instruct" if qwen_result.enabled else "disabled",
-                "acoustic_environment": qwen_result.acoustic_environment,
-                "events_count": len(qwen_result.events),
-                "error_note": qwen_result.error_note,
+                "model": "Eureka-Audio-Instruct" if eureka_result.enabled else "disabled",
+                "acoustic_environment": eureka_result.acoustic_environment,
+                "events_count": len(eureka_result.events),
+                "error_note": eureka_result.error_note,
                 "note": "Acoustic descriptions are model interpretations and not deterministic event classifications.",
             },
             processing_metrics_json=metrics,

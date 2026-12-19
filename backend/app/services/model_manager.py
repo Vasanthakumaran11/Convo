@@ -65,14 +65,16 @@ class ModelManager:
         self.settings = settings or get_settings()
         self._lock = threading.Lock()
         self._whisper_model: Any = None
-        self._qwen_model: Any = None
-        self._qwen_processor: Any = None
+        self._eureka_model: Any = None
+        self._eureka_tokenizer: Any = None
+        self._eureka_feature_extractor: Any = None
         self._configure_hf_environment()
 
     def _configure_hf_environment(self) -> None:
         cache_dir = self.settings.model_cache_dir.resolve()
         cache_dir.mkdir(parents=True, exist_ok=True)
         os.environ.setdefault("HF_HOME", str(cache_dir))
+        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
         if self.settings.hf_hub_offline:
             os.environ["HF_HUB_OFFLINE"] = "1"
 
@@ -93,15 +95,26 @@ class ModelManager:
         """Unload faster-whisper from memory/VRAM."""
         if self._whisper_model is not None:
             logger.info("Unloading Whisper model to free memory.")
+            try:
+                inner = getattr(self._whisper_model, "model", None)
+                if inner is not None and hasattr(inner, "unload_model"):
+                    inner.unload_model()
+            except Exception as exc:
+                logger.warning("CTranslate2 unload_model warning: %s", exc)
             self._whisper_model = None
             self._clear_cuda_cache()
 
-    def unload_qwen_audio(self) -> None:
-        """Unload Qwen2-Audio from memory/VRAM."""
-        if self._qwen_model is not None or self._qwen_processor is not None:
-            logger.info("Unloading Qwen2-Audio model to free memory.")
-            self._qwen_model = None
-            self._qwen_processor = None
+    def unload_eureka_audio(self) -> None:
+        """Unload Eureka-Audio-Instruct from memory/VRAM."""
+        if (
+            self._eureka_model is not None
+            or self._eureka_tokenizer is not None
+            or self._eureka_feature_extractor is not None
+        ):
+            logger.info("Unloading Eureka-Audio model to free memory.")
+            self._eureka_model = None
+            self._eureka_tokenizer = None
+            self._eureka_feature_extractor = None
             self._clear_cuda_cache()
 
     def get_whisper_model(self) -> Any:
@@ -111,7 +124,7 @@ class ModelManager:
                 return self._whisper_model
 
             if self.settings.low_vram_mode:
-                self.unload_qwen_audio()
+                self.unload_eureka_audio()
 
             hw = self.get_hardware_info()
             compute_type = self.settings.whisper_compute_type
@@ -132,6 +145,7 @@ class ModelManager:
                     device=hw.device,
                     compute_type=compute_type,
                     download_root=str(self.settings.model_cache_dir.resolve()),
+                    local_files_only=self.settings.hf_hub_offline,
                 )
                 return self._whisper_model
             except Exception as exc:
@@ -139,76 +153,121 @@ class ModelManager:
                     f"Failed to load faster-whisper model '{self.settings.whisper_model_size}': {exc}"
                 ) from exc
 
-    def get_qwen_audio_model(self) -> tuple[Any, Any]:
-        """Load and return (processor, model) for Qwen2-Audio-7B-Instruct."""
+    def get_eureka_audio_model(self) -> tuple[Any, Any, Any]:
+        """Load and return (tokenizer, feature_extractor, model) for Eureka-Audio-Instruct."""
         with self._lock:
-            if self._qwen_model is not None and self._qwen_processor is not None:
-                return self._qwen_processor, self._qwen_model
+            if (
+                self._eureka_model is not None
+                and self._eureka_tokenizer is not None
+                and self._eureka_feature_extractor is not None
+            ):
+                return self._eureka_tokenizer, self._eureka_feature_extractor, self._eureka_model
 
             if self.settings.low_vram_mode:
                 self.unload_whisper()
 
             hw = self.get_hardware_info()
-            model_id = self.settings.qwen_audio_model_id
+            model_id = self.settings.eureka_audio_model_id
             cache_dir = str(self.settings.model_cache_dir.resolve())
 
-            logger.info("Loading Qwen2-Audio model '%s' on device='%s'", model_id, hw.device)
+            logger.info("Loading Eureka-Audio model '%s' on device='%s'", model_id, hw.device)
             try:
                 import torch
-                from transformers import AutoProcessor, Qwen2AudioForConditionalGeneration
+                from transformers import (
+                    AutoConfig,
+                    AutoModelForCausalLM,
+                    AutoTokenizer,
+                    WhisperFeatureExtractor,
+                )
 
-                processor = AutoProcessor.from_pretrained(
+                tokenizer = AutoTokenizer.from_pretrained(
+                    model_id,
+                    cache_dir=cache_dir,
+                    local_files_only=self.settings.hf_hub_offline,
+                    trust_remote_code=True,
+                )
+                feature_extractor = WhisperFeatureExtractor.from_pretrained(
                     model_id,
                     cache_dir=cache_dir,
                     local_files_only=self.settings.hf_hub_offline,
                 )
 
+                config = AutoConfig.from_pretrained(
+                    model_id,
+                    cache_dir=cache_dir,
+                    local_files_only=self.settings.hf_hub_offline,
+                    trust_remote_code=True,
+                )
+                # Use eager/sdpa attention when flash_attn is not installed (e.g. Windows)
+                has_flash_attn = True
+                try:
+                    import flash_attn  # noqa: F401
+                except ImportError:
+                    has_flash_attn = False
+
+                attn_impl = "flash_attention_2" if has_flash_attn else "eager"
+                if not has_flash_attn and hasattr(config, "_attn_implementation"):
+                    config._attn_implementation = "eager"
+
                 load_kwargs: dict[str, Any] = {
+                    "config": config,
+                    "attn_implementation": attn_impl,
                     "cache_dir": cache_dir,
                     "local_files_only": self.settings.hf_hub_offline,
+                    "trust_remote_code": True,
                     "low_cpu_mem_usage": True,
                 }
 
-                quant = self.settings.qwen_quantization
-                use_4bit = quant == "4bit" or (
-                    quant == "auto"
-                    and hw.device == "cuda"
-                    and (hw.vram_total_mb or 0) <= 12288
-                )
-
-                if use_4bit and hw.device == "cuda":
-                    try:
-                        from transformers import BitsAndBytesConfig
-
-                        load_kwargs["quantization_config"] = BitsAndBytesConfig(
-                            load_in_4bit=True,
-                            bnb_4bit_compute_dtype=torch.float16,
-                            bnb_4bit_use_double_quant=True,
-                            bnb_4bit_quant_type="nf4",
-                        )
-                        load_kwargs["device_map"] = "auto"
-                    except Exception as bnb_exc:
-                        logger.warning(
-                            "4-bit quantization unavailable (%s); falling back to auto device_map.",
-                            bnb_exc,
-                        )
-                        load_kwargs["torch_dtype"] = torch.float16
-                        load_kwargs["device_map"] = "auto"
-                elif hw.device == "cuda":
-                    load_kwargs["torch_dtype"] = torch.float16
-                    load_kwargs["device_map"] = "auto"
+                if hw.device == "cuda":
+                    load_kwargs["torch_dtype"] = (
+                        torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+                    )
                 else:
                     load_kwargs["torch_dtype"] = torch.float32
 
-                model = Qwen2AudioForConditionalGeneration.from_pretrained(model_id, **load_kwargs)
+                if not has_flash_attn:
+                    # modeling_eureka_audio.py hardcodes flash_attention_2 for its internal
+                    # Qwen3 backbone and WhisperEncoder; fallback to sdpa when flash_attn is absent.
+                    from transformers import WhisperConfig
+                    from transformers.modeling_utils import PreTrainedModel
+
+                    if not hasattr(PreTrainedModel, "all_tied_weights_keys"):
+                        PreTrainedModel.all_tied_weights_keys = {}
+
+                    orig_from_config = AutoModelForCausalLM.from_config
+                    orig_whisper_setattr = WhisperConfig.__setattr__
+
+                    def _patched_from_config(cfg, *args, **kwargs):
+                        if kwargs.get("attn_implementation") == "flash_attention_2":
+                            kwargs["attn_implementation"] = "sdpa"
+                        return orig_from_config(cfg, *args, **kwargs)
+
+                    def _patched_whisper_setattr(self_cfg, name, value):
+                        if name == "_attn_implementation" and value == "flash_attention_2":
+                            value = "sdpa"
+                        orig_whisper_setattr(self_cfg, name, value)
+
+                    AutoModelForCausalLM.from_config = _patched_from_config
+                    WhisperConfig.__setattr__ = _patched_whisper_setattr
+                    try:
+                        model = AutoModelForCausalLM.from_pretrained(model_id, **load_kwargs)
+                    finally:
+                        AutoModelForCausalLM.from_config = orig_from_config
+                        WhisperConfig.__setattr__ = orig_whisper_setattr
+                else:
+                    model = AutoModelForCausalLM.from_pretrained(model_id, **load_kwargs)
+
+                if hw.device == "cuda":
+                    model = model.to("cuda")
                 model.eval()
 
-                self._qwen_processor = processor
-                self._qwen_model = model
-                return processor, model
+                self._eureka_tokenizer = tokenizer
+                self._eureka_feature_extractor = feature_extractor
+                self._eureka_model = model
+                return tokenizer, feature_extractor, model
             except Exception as exc:
                 raise ModelInferenceError(
-                    f"Failed to load Qwen2-Audio model '{model_id}': {exc}"
+                    f"Failed to load Eureka-Audio model '{model_id}': {exc}"
                 ) from exc
 
     def get_models_status(self) -> list[ModelInfo]:
@@ -224,12 +283,12 @@ class ModelManager:
                 notes=f"compute_type={self.settings.whisper_compute_type}",
             ),
             ModelInfo(
-                name="Audio Understanding (Qwen2-Audio)",
-                model_id=self.settings.qwen_audio_model_id,
+                name="Audio Understanding (Eureka-Audio-Instruct)",
+                model_id=self.settings.eureka_audio_model_id,
                 enabled=self.settings.enable_audio_understanding,
-                loaded=self._qwen_model is not None,
+                loaded=self._eureka_model is not None,
                 device=hw.device,
-                notes=f"quantization={self.settings.qwen_quantization}, low_vram={self.settings.low_vram_mode}",
+                notes=f"1.7B ALM · low_vram={self.settings.low_vram_mode}",
             ),
         ]
 

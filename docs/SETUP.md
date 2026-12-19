@@ -5,7 +5,7 @@
 - **Python 3.11+** (tested on Python 3.11 in Docker and Python 3.13 on Windows)
 - **Node.js 20+** and `npm`
 - **FFmpeg** (`ffmpeg` and `ffprobe` on `PATH`)
-- **Optional GPU**: NVIDIA GPU with CUDA drivers for accelerated `faster-whisper` and `Qwen2-Audio-7B-Instruct`
+- **Optional GPU**: NVIDIA GPU with CUDA drivers for accelerated `faster-whisper` and `Eureka-Audio-Instruct`
 
 ---
 
@@ -66,10 +66,10 @@ docker compose up --build
 ## 5. Troubleshooting
 
 1. **CUDA Out of Memory (6 GB VRAM GPUs such as RTX 3050)**:
-   - Keep `LOW_VRAM_MODE=true` and `QWEN_QUANTIZATION=auto` (or `4bit`) in `.env`.
-   - If Qwen2-Audio still exceeds system RAM/VRAM, toggle **Enable Qwen2-Audio Understanding** off in the Workspace UI or set `ENABLE_AUDIO_UNDERSTANDING=false` in `.env` to run Whisper Large V3 Turbo standalone.
+   - Keep `LOW_VRAM_MODE=true` in `.env` so `faster-whisper` and `Eureka-Audio-Instruct` (1.7B) swap cleanly in VRAM.
+   - If needed, toggle **Enable Eureka-Audio-Instruct Understanding** off in the Workspace UI or set `ENABLE_AUDIO_UNDERSTANDING=false` in `.env` to run Whisper Large V3 Turbo standalone.
 2. **First-Run Model Download Delay**:
-   - `faster-whisper` (`large-v3-turbo`) and `Qwen/Qwen2-Audio-7B-Instruct` download into `MODEL_CACHE_DIR` (`./data/models`) on first use.
+   - `faster-whisper` (`large-v3-turbo`) and `cslys1999/Eureka-Audio-Instruct` download into `MODEL_CACHE_DIR` (`./data/models`) on first use.
    - Once cached, set `HF_HUB_OFFLINE=true` in `.env` for 100% offline execution.
 3. **FFmpeg Not Found**:
    - Verify `ffmpeg -version` works in a new PowerShell window. On Windows, install via `winget install Gyan.FFmpeg`.

@@ -1,7 +1,8 @@
-"""Local holistic audio understanding service powered by Qwen2-Audio-7B-Instruct."""
+"""Local holistic audio understanding service powered by Eureka-Audio-Instruct."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,10 +15,12 @@ from app.services.model_manager import ModelManager, get_model_manager
 
 logger = get_logger(__name__)
 
+AUDIO_TOKEN_TYPE = 3  # TokenType.audio in modeling_eureka_audio.py
+
 
 @dataclass
 class InterpretedAudioEvent:
-    """Acoustic event or contextual observation inferred by Qwen2-Audio."""
+    """Acoustic event or contextual observation inferred by Eureka-Audio-Instruct."""
 
     category: str
     label: str
@@ -28,7 +31,7 @@ class InterpretedAudioEvent:
 
 @dataclass
 class AudioUnderstandingResult:
-    """Structured output from Qwen2-Audio analysis."""
+    """Structured output from Eureka-Audio-Instruct analysis."""
 
     enabled: bool
     audio_description: str
@@ -39,7 +42,7 @@ class AudioUnderstandingResult:
 
 
 class AudioUnderstandingService:
-    """Analyzes overall audio content and non-speech context using Qwen2-Audio."""
+    """Analyzes overall audio content and non-speech context using Eureka-Audio-Instruct."""
 
     def __init__(
         self,
@@ -55,7 +58,7 @@ class AudioUnderstandingService:
         transcript_text: str,
         enable_override: bool | None = None,
     ) -> AudioUnderstandingResult:
-        """Run chunked Qwen2-Audio inference and return structured contextual insights."""
+        """Run chunked Eureka-Audio-Instruct inference and return structured contextual insights."""
         enabled = (
             enable_override
             if enable_override is not None
@@ -70,12 +73,12 @@ class AudioUnderstandingService:
             )
 
         try:
-            processor, model = self.model_manager.get_qwen_audio_model()
-            target_sr = processor.feature_extractor.sampling_rate
+            tokenizer, feature_extractor, model = self.model_manager.get_eureka_audio_model()
+            target_sr = getattr(feature_extractor, "sampling_rate", 16000)
             audio, _ = librosa.load(str(wav_path), sr=target_sr, mono=True)
             total_duration = len(audio) / float(target_sr)
 
-            chunk_sec = self.settings.qwen_chunk_seconds
+            chunk_sec = self.settings.eureka_chunk_seconds
             chunk_samples = int(chunk_sec * target_sr)
             windows = self._select_windows(len(audio), chunk_samples, max_windows=4)
 
@@ -95,7 +98,9 @@ class AudioUnderstandingService:
                     "(2) any audible non-speech events (e.g., knocking, footsteps, music, applause, traffic, silence), "
                     "and (3) the overall tone or activity. Be factual and only report what is clearly audible."
                 )
-                response = self._infer_chunk(processor, model, chunk_audio, target_sr, prompt)
+                response = self._infer_chunk(
+                    tokenizer, feature_extractor, model, chunk_audio, target_sr, prompt
+                )
                 window_descriptions.append(f"[{start_t:.1f}s - {end_t:.1f}s] {response}")
                 interpreted_events.append(
                     InterpretedAudioEvent(
@@ -110,7 +115,7 @@ class AudioUnderstandingService:
             combined_description = (
                 "\n".join(window_descriptions)
                 if window_descriptions
-                else "No audible segments available for Qwen2-Audio analysis."
+                else "No audible segments available for Eureka-Audio analysis."
             )
             summary = self._build_summary(
                 total_duration=total_duration,
@@ -129,16 +134,42 @@ class AudioUnderstandingService:
                 events=interpreted_events,
             )
         except Exception as exc:
-            logger.warning("Qwen2-Audio analysis degraded gracefully: %s", exc)
+            logger.warning("Eureka-Audio analysis degraded gracefully: %s", exc)
             return AudioUnderstandingResult(
                 enabled=True,
                 audio_description=(
-                    "Qwen2-Audio inference could not complete on this hardware/environment."
+                    "Eureka-Audio-Instruct inference could not complete on this hardware/environment."
                 ),
                 summary=self._fallback_summary(transcript_text),
                 acoustic_environment="Unavailable",
                 error_note=str(exc),
             )
+
+    def answer_question(
+        self,
+        wav_path: Path,
+        transcript_text: str,
+        question: str,
+    ) -> str:
+        """Answer a user question about the uploaded audio using Eureka-Audio-Instruct."""
+        tokenizer, feature_extractor, model = self.get_eureka_audio_model()
+        target_sr = getattr(feature_extractor, "sampling_rate", 16000)
+        audio, _ = librosa.load(str(wav_path), sr=target_sr, mono=True)
+        # Use up to first 30s window for direct audio Q&A plus transcript context
+        max_samples = int(self.settings.eureka_chunk_seconds * target_sr)
+        chunk_audio = audio[:max_samples]
+        transcript_excerpt = transcript_text[:1500].strip() if transcript_text else ""
+
+        prompt = (
+            "You are Eureka, an AI audio intelligence assistant. "
+            "Answer the user's question based strictly on what is audible in the audio "
+            "and the verified speech transcript below. Do not invent facts.\n\n"
+            f"Verified Transcript Excerpt:\n{transcript_excerpt or '(No speech transcribed)'}\n\n"
+            f"User Question: {question.strip()}"
+        )
+        return self._infer_chunk(
+            tokenizer, feature_extractor, model, chunk_audio, target_sr, prompt
+        )
 
     @staticmethod
     def _select_windows(
@@ -152,7 +183,6 @@ class AudioUnderstandingService:
                 (i * chunk_samples, min((i + 1) * chunk_samples, total_samples))
                 for i in range(num_chunks)
             ]
-        # Evenly sample representative windows across long recordings
         indices = np.linspace(0, num_chunks - 1, num=max_windows, dtype=int)
         return [
             (int(idx) * chunk_samples, min((int(idx) + 1) * chunk_samples, total_samples))
@@ -161,41 +191,86 @@ class AudioUnderstandingService:
 
     @staticmethod
     def _infer_chunk(
-        processor, model, chunk_audio: np.ndarray, sampling_rate: int, prompt: str
+        tokenizer,
+        feature_extractor,
+        model,
+        chunk_audio: np.ndarray,
+        sampling_rate: int,
+        prompt: str,
     ) -> str:
         import torch
 
-        conversation = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "audio", "audio": chunk_audio},
-                    {"type": "text", "text": prompt},
-                ],
-            }
-        ]
-        text = processor.apply_chat_template(
-            conversation, add_generation_prompt=True, tokenize=False
-        )
-        inputs = processor(
-            text=text,
-            audios=[chunk_audio],
+        # Compute 128-bin Whisper mel spectrogram padded to 3000 frames (30s)
+        feats = feature_extractor(
+            chunk_audio,
             sampling_rate=sampling_rate,
             return_tensors="pt",
-            padding=True,
+            padding="max_length",
+            max_length=sampling_rate * 30,
+            truncation=True,
+            return_attention_mask=True,
         )
+        mel_batch = feats["input_features"]  # [1, 128, 3000]
+        if "attention_mask" in feats:
+            real_mel_frames = int(feats["attention_mask"][0].sum().item())
+        else:
+            real_mel_frames = min(3000, max(1, int(math.ceil(len(chunk_audio) / 160))))
+        # Whisper encoder downsamples 2x, MoE adaptor downsamples 4x -> 8 mel frames per audio token
+        num_audio_tokens = max(1, min(375, int(math.ceil(real_mel_frames / 8))))
+
+        audio_pad_id = tokenizer.convert_tokens_to_ids("<|audio_pad|>")
+        audio_placeholder = "<|audio_start|>" + ("<|audio_pad|>" * num_audio_tokens) + "<|audio_end|>"
+        formatted_prompt = (
+            f"<|im_start|>user\n{audio_placeholder}{prompt}<|im_end|>\n"
+            "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+        )
+
+        encoded = tokenizer(formatted_prompt, return_tensors="pt")
+        input_ids = encoded["input_ids"]
+        attention_mask = encoded["attention_mask"]
+        token_type_ids = torch.where(
+            input_ids == audio_pad_id,
+            torch.full_like(input_ids, AUDIO_TOKEN_TYPE),
+            torch.zeros_like(input_ids),
+        )
+
         model_device = next(model.parameters()).device
-        inputs = {k: v.to(model_device) if hasattr(v, "to") else v for k, v in inputs.items()}
+        model_dtype = next(model.parameters()).dtype
+
+        input_ids = input_ids.to(model_device)
+        attention_mask = attention_mask.to(model_device)
+        token_type_ids = token_type_ids.to(model_device)
+        mel_batch = mel_batch.to(device=model_device, dtype=model_dtype)
+
+        im_end_id = tokenizer.convert_tokens_to_ids("<|im_end|>")
+        eos_ids = [
+            tid for tid in (tokenizer.eos_token_id, im_end_id) if isinstance(tid, int) and tid >= 0
+        ]
 
         with torch.no_grad():
-            generate_ids = model.generate(**inputs, max_new_tokens=192)
+            generate_ids = model.generate(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                token_type_ids=token_type_ids,
+                mel_batch_list=mel_batch,
+                max_new_tokens=220,
+                do_sample=False,
+                repetition_penalty=1.1,
+                eos_token_id=eos_ids or tokenizer.eos_token_id,
+                pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
+            )
 
-        input_len = inputs["input_ids"].size(1)
+        input_len = input_ids.size(1)
         generated_ids = generate_ids[:, input_len:]
-        decoded = processor.batch_decode(
+        decoded = tokenizer.batch_decode(
             generated_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False
         )
-        return decoded[0].strip() if decoded else ""
+        raw_text = decoded[0].strip() if decoded else ""
+        # Strip any accidental multi-turn continuation if the model emits a newline + "user"
+        for marker in ("\nuser\n", "\n<|im_start|>"):
+            if marker in raw_text:
+                raw_text = raw_text.split(marker, 1)[0].strip()
+        return raw_text
 
     @staticmethod
     def _fallback_summary(transcript_text: str) -> str:
