@@ -3,6 +3,7 @@ import type {
   AnalysisReport,
   AudioFileItem,
   AudioListResponse,
+  AudioQuestionResponse,
   HealthStatus,
   ModelInfo,
   ProcessingJob,
@@ -62,6 +63,13 @@ export const apiClient = {
   getReportByJob: (jobId: string) =>
     request<AnalysisReport>(`/reports/by-job/${jobId}`),
 
-  getExportUrl: (jobId: string, format: "json" | "txt" | "srt" | "md") =>
+  getExportUrl: (jobId: string, format: "json" | "txt") =>
     `${API_BASE}/reports/by-job/${jobId}/export?format=${format}`,
+
+  askEureka: (jobId: string, question: string) =>
+    request<AudioQuestionResponse>(`/reports/by-job/${jobId}/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    }),
 };

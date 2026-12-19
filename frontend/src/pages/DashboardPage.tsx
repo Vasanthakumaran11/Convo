@@ -65,7 +65,7 @@ export function DashboardPage() {
 
             <p className="max-w-lg text-sm leading-relaxed text-slate-600 sm:text-base dark:text-zinc-400">
               Transcribe multilingual speech with Whisper Large V3 Turbo and uncover acoustic
-              context with Qwen2-Audio — running 100% locally on your hardware.
+              context with Eureka-Audio-Instruct — running 100% locally on your hardware.
             </p>
 
             <div className="flex flex-wrap items-center gap-6 pt-2">
@@ -124,7 +124,7 @@ export function DashboardPage() {
                 onChange={(e) => setEnableUnderstanding(e.target.checked)}
                 className="h-3.5 w-3.5 accent-blue-600 dark:accent-[#76E05E]"
               />
-              Enable Qwen2-Audio Understanding
+              Enable Eureka-Audio-Instruct Understanding
             </label>
           </div>
         </Card>
