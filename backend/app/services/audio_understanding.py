@@ -93,10 +93,14 @@ class AudioUnderstandingService:
                     continue
 
                 prompt = (
-                    "Listen carefully to this audio clip. Describe: "
-                    "(1) the acoustic environment and background sounds, "
-                    "(2) any audible non-speech events (e.g., knocking, footsteps, music, applause, traffic, silence), "
-                    "and (3) the overall tone or activity. Be factual and only report what is clearly audible."
+                    "Listen carefully to this audio clip and provide a factual, structured analysis covering:\n"
+                    "1. Audio Captioning: Describe only what is clearly audible (spoken language, speaking style, "
+                    "background noise level, and whether music is present). Do NOT invent or guess a physical setting or situation.\n"
+                    "2. Acoustic Characteristics: Speech vs non-speech balance, background noise, changes in sound intensity.\n"
+                    "3. Vocal Delivery (Estimates Only): Estimate vocal characteristics (e.g., calm, excited, "
+                    "neutral, angry, whispering, shouting, or intensity shifts) as estimates rather than definitive emotions.\n"
+                    "4. Sound Events: Identify any audible non-speech events (e.g., door closing, dog barking, "
+                    "phone ringing, rain, vehicle sounds, applause), or state that none are clearly audible."
                 )
                 response = self._infer_chunk(
                     tokenizer, feature_extractor, model, chunk_audio, target_sr, prompt
@@ -152,19 +156,20 @@ class AudioUnderstandingService:
         question: str,
     ) -> str:
         """Answer a user question about the uploaded audio using Eureka-Audio-Instruct."""
-        tokenizer, feature_extractor, model = self.get_eureka_audio_model()
+        tokenizer, feature_extractor, model = self.model_manager.get_eureka_audio_model()
         target_sr = getattr(feature_extractor, "sampling_rate", 16000)
         audio, _ = librosa.load(str(wav_path), sr=target_sr, mono=True)
-        # Use up to first 30s window for direct audio Q&A plus transcript context
         max_samples = int(self.settings.eureka_chunk_seconds * target_sr)
         chunk_audio = audio[:max_samples]
-        transcript_excerpt = transcript_text[:1500].strip() if transcript_text else ""
+        transcript_excerpt = transcript_text[:2000].strip() if transcript_text else ""
 
         prompt = (
             "You are Eureka, an AI audio intelligence assistant. "
             "Answer the user's question based strictly on what is audible in the audio "
-            "and the verified speech transcript below. Do not invent facts.\n\n"
-            f"Verified Transcript Excerpt:\n{transcript_excerpt or '(No speech transcribed)'}\n\n"
+            "and the verified speech transcript below. "
+            "Do NOT invent facts or settings; if something cannot be determined from the audio, "
+            "explicitly say that you cannot determine it.\n\n"
+            f"Verified Transcript:\n{transcript_excerpt or '(No speech transcribed)'}\n\n"
             f"User Question: {question.strip()}"
         )
         return self._infer_chunk(
