@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Users } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AudioInsightsPanel } from "@/components/analysis/AudioInsightsPanel";
@@ -59,21 +59,32 @@ export function AnalysisPage() {
       {report && (
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
-            <div className="flex gap-2">
-              <Button
-                variant={activeTab === "transcript" ? "primary" : "secondary"}
-                size="sm"
-                onClick={() => setActiveTab("transcript")}
-              >
-                Synchronized Transcript
-              </Button>
-              <Button
-                variant={activeTab === "timeline" ? "primary" : "secondary"}
-                size="sm"
-                onClick={() => setActiveTab("timeline")}
-              >
-                Unified Timeline
-              </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex gap-2">
+                <Button
+                  variant={activeTab === "transcript" ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() => setActiveTab("transcript")}
+                >
+                  Synchronized Transcript
+                </Button>
+                <Button
+                  variant={activeTab === "timeline" ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() => setActiveTab("timeline")}
+                >
+                  Unified Timeline
+                </Button>
+              </div>
+
+              {report.speakers && report.speakers.length > 0 && (
+                <Link to={`/analysis/${audioId}/${jobId}/speakers`}>
+                  <Button variant="outline-accent" size="sm">
+                    <Users className="h-3.5 w-3.5 text-blue-600 dark:text-[#76E05E]" />
+                    Speaker Timelines ({report.speakers.length})
+                  </Button>
+                </Link>
+              )}
             </div>
 
             {activeTab === "transcript" ? (

@@ -5,8 +5,17 @@ import { cn } from "@/lib/utils";
 import { usePlayerStore } from "@/stores/playerStore";
 import type { TranscriptSegment } from "@/types/api";
 
-export function TranscriptView({ segments }: { segments: TranscriptSegment[] }) {
+export function TranscriptView({
+  segments,
+  selectedSpeaker,
+}: {
+  segments: TranscriptSegment[];
+  selectedSpeaker?: string | null;
+}) {
   const { currentTime, requestSeek } = usePlayerStore();
+  const visibleSegments = selectedSpeaker
+    ? segments.filter((s) => s.speaker_label === selectedSpeaker)
+    : segments;
 
   return (
     <Card className="space-y-4">
@@ -20,13 +29,13 @@ export function TranscriptView({ segments }: { segments: TranscriptSegment[] }) 
         <Badge tone="success">Verified Speech ({segments.length})</Badge>
       </div>
 
-      {segments.length === 0 ? (
+      {visibleSegments.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-500 dark:text-zinc-500">
-          No speech segments were detected in this recording.
+          No speech segments match the current filter.
         </p>
       ) : (
         <div className="max-h-[460px] space-y-2 overflow-y-auto pr-1">
-          {segments.map((seg) => {
+          {visibleSegments.map((seg) => {
             const isActive = currentTime >= seg.start_time && currentTime <= seg.end_time;
             return (
               <button

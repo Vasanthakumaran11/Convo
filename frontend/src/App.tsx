@@ -4,6 +4,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { AnalysisPage } from "@/pages/AnalysisPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { HistoryPage } from "@/pages/HistoryPage";
+import { SpeakersPage } from "@/pages/SpeakersPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,6 +24,7 @@ export function App() {
             <Route path="/" element={<DashboardPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/analysis/:audioId/:jobId" element={<AnalysisPage />} />
+            <Route path="/analysis/:audioId/:jobId/speakers" element={<SpeakersPage />} />
           </Routes>
         </AppLayout>
       </BrowserRouter>

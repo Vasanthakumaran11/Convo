@@ -19,6 +19,7 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [language, setLanguage] = useState<string>("");
   const [enableUnderstanding, setEnableUnderstanding] = useState<boolean>(true);
+  const [enableDiarization, setEnableDiarization] = useState<boolean>(true);
 
   const { data: audioList } = useAudioListQuery();
   const { data: models } = useModelsHealthQuery();
@@ -33,6 +34,7 @@ export function DashboardPage() {
         audio_file_id: uploaded.id,
         language: language.trim() || null,
         enable_audio_understanding: enableUnderstanding,
+        enable_diarization: enableDiarization,
       });
       navigate(`/analysis/${uploaded.id}/${job.id}`);
     } catch (err) {
@@ -115,6 +117,16 @@ export function DashboardPage() {
                 placeholder="auto (e.g. en, es)"
                 className="w-36 rounded-sm border border-blue-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-[#222E26] dark:bg-[#060807] dark:text-white dark:placeholder:text-zinc-600 dark:focus:border-[#76E05E]"
               />
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-zinc-300">
+              <input
+                type="checkbox"
+                checked={enableDiarization}
+                onChange={(e) => setEnableDiarization(e.target.checked)}
+                className="h-3.5 w-3.5 accent-blue-600 dark:accent-[#76E05E]"
+              />
+              Enable Speaker Diarization (CAM++)
             </label>
 
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-zinc-300">

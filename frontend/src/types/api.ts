@@ -104,6 +104,22 @@ export interface TimelineEntry {
   is_overlapping: boolean;
 }
 
+export interface SpeakerSummary {
+  id: string;
+  speaker_label: string;
+  display_name?: string | null;
+  total_duration_seconds: number;
+  segment_count: number;
+  percentage: number;
+}
+
+export interface SpeakerTurn {
+  speaker_label: string;
+  display_name?: string | null;
+  start_time: number;
+  end_time: number;
+}
+
 export interface AnalysisReport {
   id: string;
   job_id: string;
@@ -119,6 +135,8 @@ export interface AnalysisReport {
   verified_detections: Record<string, unknown>;
   inferred_interpretations: Record<string, unknown>;
   processing_metrics: Record<string, unknown>;
+  speakers: SpeakerSummary[];
+  speaker_turns: SpeakerTurn[];
   segments: TranscriptSegment[];
   events: AudioEventItem[];
   timeline: TimelineEntry[];

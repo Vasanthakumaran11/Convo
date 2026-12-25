@@ -7,6 +7,7 @@ import type {
   HealthStatus,
   ModelInfo,
   ProcessingJob,
+  SpeakerSummary,
 } from "@/types/api";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
@@ -51,6 +52,9 @@ export const apiClient = {
     audio_file_id: string;
     language?: string | null;
     enable_audio_understanding?: boolean | null;
+    enable_diarization?: boolean | null;
+    min_speakers?: number | null;
+    max_speakers?: number | null;
   }) =>
     request<ProcessingJob>("/jobs", {
       method: "POST",
@@ -71,5 +75,12 @@ export const apiClient = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question }),
+    }),
+
+  renameSpeaker: (jobId: string, speakerId: string, displayName: string) =>
+    request<SpeakerSummary>(`/reports/by-job/${jobId}/speakers/${speakerId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: displayName }),
     }),
 };
