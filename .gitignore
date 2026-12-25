@@ -16,6 +16,7 @@ venv/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+*.tsbuildinfo
 *.local
 
 # Environment & Data
@@ -25,9 +26,20 @@ data/
 storage/
 uploads/
 model_cache/
+audio-data/
+experiments/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
+
+# Model Weights & Large Binaries
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
 
 # Logs & IDE
 *.log
