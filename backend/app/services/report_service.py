@@ -8,6 +8,8 @@ from app.db.models import AnalysisReport, AudioFile, ProcessingJob
 from app.schemas.report import (
     AnalysisReportResponse,
     AudioEventResponse,
+    SpeakerSummaryResponse,
+    SpeakerTurnResponse,
     TimelineEntry,
     TranscriptSegmentResponse,
 )
@@ -33,6 +35,47 @@ class ReportService:
     def build_report_response(
         self, job: ProcessingJob, audio: AudioFile, report: AnalysisReport
     ) -> AnalysisReportResponse:
+        verified = report.verified_detections_json or {}
+        stats_by_label = {
+            item["speaker_label"]: item for item in verified.get("speaker_stats", [])
+        }
+        speaker_by_label = {spk.speaker_label: spk for spk in audio.speakers}
+
+        speakers = sorted(
+            [
+                SpeakerSummaryResponse(
+                    id=spk.id,
+                    speaker_label=spk.speaker_label,
+                    display_name=spk.display_name,
+                    total_duration_seconds=float(
+                        stats_by_label.get(spk.speaker_label, {}).get("total_duration_seconds", 0.0)
+                    ),
+                    segment_count=int(
+                        stats_by_label.get(spk.speaker_label, {}).get("segment_count", 0)
+                    ),
+                    percentage=float(
+                        stats_by_label.get(spk.speaker_label, {}).get("percentage", 0.0)
+                    ),
+                )
+                for spk in audio.speakers
+            ],
+            key=lambda s: (-s.percentage, -s.total_duration_seconds, s.speaker_label),
+        )
+
+        speaker_turns = [
+            SpeakerTurnResponse(
+                speaker_label=turn["speaker_label"],
+                display_name=(
+                    speaker_by_label[turn["speaker_label"]].display_name
+                    if turn["speaker_label"] in speaker_by_label
+                    else None
+                ),
+                start_time=float(turn["start_time"]),
+                end_time=float(turn["end_time"]),
+            )
+            for turn in verified.get("speaker_turns", [])
+        ]
+
         segments = [
             TranscriptSegmentResponse(
                 id=seg.id,
@@ -43,7 +86,11 @@ class ReportService:
                 language=seg.language,
                 confidence=seg.confidence,
                 speaker_id=seg.speaker_id,
-                speaker_label=seg.speaker.speaker_label if seg.speaker else None,
+                speaker_label=(
+                    (seg.speaker.display_name or seg.speaker.speaker_label)
+                    if seg.speaker
+                    else None
+                ),
                 is_overlapping=seg.is_overlapping,
             )
             for seg in job.segments
@@ -106,9 +153,11 @@ class ReportService:
             audio_description=report.audio_description,
             summary=report.summary,
             acoustic_environment=report.acoustic_environment,
-            verified_detections=report.verified_detections_json,
+            verified_detections=verified,
             inferred_interpretations=report.inferred_interpretations_json,
             processing_metrics=report.processing_metrics_json,
+            speakers=speakers,
+            speaker_turns=speaker_turns,
             segments=segments,
             events=events,
             timeline=timeline,
@@ -134,7 +183,8 @@ class ReportService:
                 lines.append(
                     f"{_format_srt_timestamp(seg.start_time)} --> {_format_srt_timestamp(seg.end_time)}"
                 )
-                lines.append(seg.text)
+                prefix = f"[{seg.speaker_label}] " if seg.speaker_label else ""
+                lines.append(f"{prefix}{seg.text}")
                 lines.append("")
             return "\n".join(lines), "text/plain; charset=utf-8", f"{base_name}.srt"
 
@@ -142,6 +192,7 @@ class ReportService:
             lines = [
                 f"Convo Audio Intelligence Report: {report_resp.original_filename}",
                 f"Language: {report_resp.detected_language or 'unknown'}",
+                f"Speakers Detected: {len(report_resp.speakers)}",
                 "",
                 "=== SUMMARY ===",
                 report_resp.summary,
@@ -149,10 +200,17 @@ class ReportService:
                 "=== VERIFIED TRANSCRIPT ===",
             ]
             for seg in report_resp.segments:
+                spk = f" | {seg.speaker_label}" if seg.speaker_label else ""
                 lines.append(
-                    f"[{_format_mmss(seg.start_time)} - {_format_mmss(seg.end_time)}] {seg.text}"
+                    f"[{_format_mmss(seg.start_time)} - {_format_mmss(seg.end_time)}{spk}] {seg.text}"
                 )
-            lines.extend(["", "=== AUDIO UNDERSTANDING (MODEL INTERPRETATION) ===", report_resp.audio_description])
+            lines.extend(
+                [
+                    "",
+                    "=== AUDIO UNDERSTANDING (MODEL INTERPRETATION) ===",
+                    report_resp.audio_description,
+                ]
+            )
             return "\n".join(lines), "text/plain; charset=utf-8", f"{base_name}_report.txt"
 
         # Default: Markdown
@@ -161,7 +219,7 @@ class ReportService:
             "",
             f"- **Detected Language:** `{report_resp.detected_language or 'unknown'}`",
             f"- **Duration:** {report_resp.duration_seconds or 0:.1f}s",
-            f"- **Acoustic Environment:** {report_resp.acoustic_environment or 'N/A'}",
+            f"- **Speakers Detected:** {len(report_resp.speakers)}",
             "",
             "## Summary",
             report_resp.summary,
@@ -169,8 +227,9 @@ class ReportService:
             "## Verified Speech Transcript",
         ]
         for seg in report_resp.segments:
+            spk = f" ({seg.speaker_label})" if seg.speaker_label else ""
             lines.append(
-                f"- **{_format_mmss(seg.start_time)}–{_format_mmss(seg.end_time)}**: {seg.text}"
+                f"- **{_format_mmss(seg.start_time)}–{_format_mmss(seg.end_time)}{spk}**: {seg.text}"
             )
         lines.extend(
             [

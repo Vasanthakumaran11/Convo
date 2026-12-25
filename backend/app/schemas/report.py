@@ -51,8 +51,34 @@ class TimelineEntry(BaseModel):
     is_overlapping: bool = False
 
 
+class SpeakerSummaryResponse(BaseModel):
+    """Serialized speaker identity and speaking statistics."""
+
+    id: str
+    speaker_label: str
+    display_name: str | None = None
+    total_duration_seconds: float = 0.0
+    segment_count: int = 0
+    percentage: float = 0.0
+
+
+class SpeakerTurnResponse(BaseModel):
+    """Serialized diarized speaker turn interval."""
+
+    speaker_label: str
+    display_name: str | None = None
+    start_time: float
+    end_time: float
+
+
+class SpeakerRenameRequest(BaseModel):
+    """Request payload to assign a human-readable name to a speaker."""
+
+    display_name: str = Field(..., min_length=1, max_length=128)
+
+
 class AnalysisReportResponse(BaseModel):
-    """Complete Phase 1 structured audio intelligence report."""
+    """Complete structured audio intelligence report."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -70,6 +96,8 @@ class AnalysisReportResponse(BaseModel):
     verified_detections: dict = Field(default_factory=dict)
     inferred_interpretations: dict = Field(default_factory=dict)
     processing_metrics: dict = Field(default_factory=dict)
+    speakers: list[SpeakerSummaryResponse] = Field(default_factory=list)
+    speaker_turns: list[SpeakerTurnResponse] = Field(default_factory=list)
     segments: list[TranscriptSegmentResponse] = Field(default_factory=list)
     events: list[AudioEventResponse] = Field(default_factory=list)
     timeline: list[TimelineEntry] = Field(default_factory=list)

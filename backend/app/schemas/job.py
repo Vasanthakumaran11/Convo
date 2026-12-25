@@ -6,15 +6,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class JobCreateRequest(BaseModel):
-    """Request payload to start a Phase 1 processing job."""
+    """Request payload to start an audio analysis job."""
 
     audio_file_id: str
     language: str | None = Field(
         default=None, description="Optional ISO-639-1 language code; auto-detected if omitted."
     )
     enable_audio_understanding: bool | None = Field(
-        default=None, description="Override server default for Qwen2-Audio analysis."
+        default=None, description="Override server default for Eureka-Audio-Instruct analysis."
     )
+    enable_diarization: bool | None = Field(
+        default=None, description="Override server default for CAM++ speaker diarization."
+    )
+    min_speakers: int | None = Field(default=None, ge=1, le=20)
+    max_speakers: int | None = Field(default=None, ge=1, le=20)
 
 
 class ProcessingJobResponse(BaseModel):

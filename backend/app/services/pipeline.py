@@ -1,4 +1,4 @@
-"""Phase 1 audio intelligence pipeline orchestrator."""
+"""Audio intelligence pipeline orchestrator (Phase 1 + Phase 2)."""
 
 from __future__ import annotations
 
@@ -10,9 +10,17 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.logging import get_logger
-from app.db.models import AnalysisReport, AudioEvent, AudioFile, ProcessingJob, TranscriptSegment
+from app.db.models import (
+    AnalysisReport,
+    AudioEvent,
+    AudioFile,
+    ProcessingJob,
+    Speaker,
+    TranscriptSegment,
+)
 from app.services.audio_preprocessing import AudioPreprocessingService
 from app.services.audio_understanding import AudioUnderstandingService
+from app.services.diarization import DiarizationService, align_segments_with_speakers
 from app.services.transcription import TranscriptionService
 from app.storage.base import StorageBackend
 
@@ -22,18 +30,20 @@ ProgressCallback = Callable[[str, float, str, str], None]
 
 
 class Phase1Pipeline:
-    """Executes Preprocessing -> Transcription -> Audio Understanding -> Report persistence."""
+    """Executes Preprocessing -> Transcription -> Diarization -> Understanding -> Report."""
 
     def __init__(
         self,
         storage: StorageBackend,
         preprocessing: AudioPreprocessingService | None = None,
         transcription: TranscriptionService | None = None,
+        diarization: DiarizationService | None = None,
         understanding: AudioUnderstandingService | None = None,
     ) -> None:
         self.storage = storage
         self.preprocessing = preprocessing or AudioPreprocessingService()
         self.transcription = transcription or TranscriptionService()
+        self.diarization = diarization or DiarizationService()
         self.understanding = understanding or AudioUnderstandingService()
 
     def run(
@@ -43,7 +53,7 @@ class Phase1Pipeline:
         audio: AudioFile,
         on_progress: ProgressCallback | None = None,
     ) -> None:
-        """Run all Phase 1 stages synchronously (invoked inside background worker thread)."""
+        """Run all enabled pipeline stages inside background worker thread."""
         t0 = time.perf_counter()
         metrics: dict[str, float | str | int | bool] = {}
 
@@ -77,25 +87,59 @@ class Phase1Pipeline:
         # Stage 2: Speech Recognition (faster-whisper)
         report_progress(
             "transcribing",
-            30.0,
+            28.0,
             "transcription",
             "Running local speech recognition (Whisper Large V3 Turbo)...",
         )
         t_stt = time.perf_counter()
-        language_override = (job.model_config_json or {}).get("language")
-        stt_result = self.transcription.transcribe(Path(norm_path), language=language_override)
+        cfg = job.model_config_json or {}
+        stt_result = self.transcription.transcribe(Path(norm_path), language=cfg.get("language"))
         metrics["transcription_seconds"] = round(time.perf_counter() - t_stt, 3)
         metrics["segment_count"] = len(stt_result.segments)
 
-        # Clear any prior segments/events if re-running
+        # Stage 3: Speaker Diarization (Silero VAD + CAM++ + Clustering)
+        report_progress(
+            "diarizing",
+            50.0,
+            "diarization",
+            "Identifying speakers (Silero VAD + CAM++ embeddings)...",
+        )
+        t_dia = time.perf_counter()
+        dia_result = self.diarization.diarize(
+            Path(norm_path),
+            enable_override=cfg.get("enable_diarization"),
+            min_speakers=cfg.get("min_speakers"),
+            max_speakers=cfg.get("max_speakers"),
+        )
+        metrics["diarization_seconds"] = round(time.perf_counter() - t_dia, 3)
+        metrics["diarization_enabled"] = dia_result.enabled
+        metrics["speaker_count"] = len(dia_result.speakers)
+
+        # Clear any prior segments/events/speakers if re-running
         db.query(TranscriptSegment).filter(TranscriptSegment.job_id == job.id).delete()
         db.query(AudioEvent).filter(AudioEvent.job_id == job.id).delete()
         db.query(AnalysisReport).filter(AnalysisReport.job_id == job.id).delete()
+        db.query(Speaker).filter(Speaker.audio_file_id == audio.id).delete()
+        db.flush()
+
+        speaker_id_map: dict[str, str] = {}
+        for spk_stat in dia_result.speakers:
+            spk_row = Speaker(
+                audio_file_id=audio.id,
+                speaker_label=spk_stat.speaker_label,
+            )
+            db.add(spk_row)
+            db.flush()
+            speaker_id_map[spk_stat.speaker_label] = spk_row.id
+
+        segment_speaker_labels = align_segments_with_speakers(stt_result.segments, dia_result.turns)
 
         for seg in stt_result.segments:
+            spk_label = segment_speaker_labels.get(seg.segment_index)
             db.add(
                 TranscriptSegment(
                     job_id=job.id,
+                    speaker_id=speaker_id_map.get(spk_label) if spk_label else None,
                     segment_index=seg.segment_index,
                     start_time=seg.start_time,
                     end_time=seg.end_time,
@@ -107,19 +151,18 @@ class Phase1Pipeline:
             )
         db.commit()
 
-        # Stage 3: Holistic Audio Understanding (Eureka-Audio-Instruct)
+        # Stage 4: Holistic Audio Understanding (Eureka-Audio-Instruct)
         report_progress(
             "understanding",
-            65.0,
+            72.0,
             "audio_understanding",
             "Analyzing acoustic context and non-speech events (Eureka-Audio-Instruct)...",
         )
         t_eureka = time.perf_counter()
-        enable_eureka = (job.model_config_json or {}).get("enable_audio_understanding")
         eureka_result = self.understanding.analyze(
             Path(norm_path),
             transcript_text=stt_result.full_transcript,
-            enable_override=enable_eureka,
+            enable_override=cfg.get("enable_audio_understanding"),
         )
         metrics["audio_understanding_seconds"] = round(time.perf_counter() - t_eureka, 3)
         metrics["audio_understanding_enabled"] = eureka_result.enabled
@@ -138,8 +181,8 @@ class Phase1Pipeline:
                 )
             )
 
-        # Stage 4: Build & persist structured report
-        report_progress("finalizing", 90.0, "report_generation", "Building structured analysis report...")
+        # Stage 5: Build & persist structured report
+        report_progress("finalizing", 92.0, "report_generation", "Building structured analysis report...")
         metrics["total_seconds"] = round(time.perf_counter() - t0, 3)
 
         report = AnalysisReport(
@@ -154,8 +197,27 @@ class Phase1Pipeline:
                 "speech_segments_count": len(stt_result.segments),
                 "detected_language": stt_result.detected_language,
                 "language_probability": stt_result.language_probability,
-                "speakers_diarized": False,
-                "note": "Speech segments and timestamps are verified outputs from faster-whisper.",
+                "speakers_diarized": dia_result.enabled and len(dia_result.speakers) > 0,
+                "speaker_count": len(dia_result.speakers),
+                "diarization_error_note": dia_result.error_note,
+                "speaker_stats": [
+                    {
+                        "speaker_label": s.speaker_label,
+                        "total_duration_seconds": s.total_duration_seconds,
+                        "segment_count": s.segment_count,
+                        "percentage": s.percentage,
+                    }
+                    for s in dia_result.speakers
+                ],
+                "speaker_turns": [
+                    {
+                        "speaker_label": t.speaker_label,
+                        "start_time": t.start_time,
+                        "end_time": t.end_time,
+                    }
+                    for t in dia_result.turns
+                ],
+                "note": "Speech segments and CAM++ speaker turns are verified model detections.",
             },
             inferred_interpretations_json={
                 "model": "Eureka-Audio-Instruct" if eureka_result.enabled else "disabled",

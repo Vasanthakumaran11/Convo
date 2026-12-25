@@ -7,13 +7,15 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_storage_backend
 from app.core.exceptions import NotFoundError, ValidationError
-from app.db.models import ProcessingJob
+from app.db.models import ProcessingJob, Speaker
 from app.db.session import get_db
 from app.schemas.common import APIResponse
 from app.schemas.report import (
     AnalysisReportResponse,
     AudioQuestionRequest,
     AudioQuestionResponse,
+    SpeakerRenameRequest,
+    SpeakerSummaryResponse,
 )
 from app.services.audio_understanding import AudioUnderstandingService
 from app.services.report_service import ReportService
@@ -85,4 +87,36 @@ async def ask_eureka_about_audio(
             question=payload.question,
             answer=answer or "I could not determine an answer from this audio.",
         )
+    )
+
+
+@router.patch(
+    "/by-job/{job_id}/speakers/{speaker_id}",
+    response_model=APIResponse[SpeakerSummaryResponse],
+)
+def rename_speaker(
+    job_id: str,
+    speaker_id: str,
+    payload: SpeakerRenameRequest,
+    db: Session = Depends(get_db),
+) -> APIResponse[SpeakerSummaryResponse]:
+    """Assign a custom display name to a diarized speaker."""
+    job = db.get(ProcessingJob, job_id)
+    if not job:
+        raise NotFoundError("ProcessingJob", job_id)
+    speaker = db.get(Speaker, speaker_id)
+    if not speaker or speaker.audio_file_id != job.audio_file_id:
+        raise NotFoundError("Speaker", speaker_id)
+
+    speaker.display_name = payload.display_name.strip()
+    db.commit()
+    db.refresh(speaker)
+
+    return APIResponse(
+        data=SpeakerSummaryResponse(
+            id=speaker.id,
+            speaker_label=speaker.speaker_label,
+            display_name=speaker.display_name,
+        ),
+        message="Speaker updated.",
     )

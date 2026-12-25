@@ -75,6 +75,13 @@ class Settings(BaseSettings):
     eureka_quantization: Literal["auto", "4bit", "none"] = "auto"
     eureka_chunk_seconds: int = Field(default=30, ge=5, le=30)
 
+    # Phase 2: Speaker Diarization (CAM++ + Silero VAD)
+    enable_diarization: bool = True
+    diarization_model_id: str = "damo/speech_campplus_sv_zh-cn_16k-common"
+    diarization_cluster_threshold: float = Field(default=0.65, ge=0.1, le=1.5)
+    diarization_window_seconds: float = Field(default=1.5, ge=0.5, le=5.0)
+    diarization_hop_seconds: float = Field(default=0.75, ge=0.25, le=2.5)
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _resolve_sqlite_url(cls, value: str) -> str:
