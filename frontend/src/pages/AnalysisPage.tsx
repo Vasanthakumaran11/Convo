@@ -35,10 +35,10 @@ export function AnalysisPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <Link to="/">
+        <Link to="/studio">
           <Button variant="ghost" size="sm">
             <ArrowLeft className="h-4 w-4" />
-            Back to Workspace
+            Back to Studio
           </Button>
         </Link>
       </div>
