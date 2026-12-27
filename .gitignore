@@ -18,6 +18,8 @@ frontend/dist/
 frontend/.vite/
 *.tsbuildinfo
 *.local
+notes.md
+diarization_model_comparison.png
 
 # Environment & Data
 .env
@@ -26,7 +28,7 @@ data/
 storage/
 uploads/
 model_cache/
-audio-data/
+ami_audio.zip
 experiments/
 *.db
 *.db-shm
