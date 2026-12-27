@@ -6,7 +6,6 @@ import gc
 import os
 import threading
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from app.core.config import Settings, get_settings
@@ -69,8 +68,7 @@ class ModelManager:
         self._eureka_model: Any = None
         self._eureka_tokenizer: Any = None
         self._eureka_feature_extractor: Any = None
-        self._campplus_model: Any = None
-        self._vad_model: Any = None
+        self._pyannote_pipeline: Any = None
         self._configure_hf_environment()
 
     def _configure_hf_environment(self) -> None:
@@ -120,11 +118,11 @@ class ModelManager:
             self._eureka_feature_extractor = None
             self._clear_cuda_cache()
 
-    def unload_campplus(self) -> None:
-        """Unload CAM++ speaker embedding model from memory/VRAM."""
-        if self._campplus_model is not None:
-            logger.info("Unloading CAM++ model to free memory.")
-            self._campplus_model = None
+    def unload_pyannote(self) -> None:
+        """Unload pyannote diarization pipeline from memory/VRAM."""
+        if self._pyannote_pipeline is not None:
+            logger.info("Unloading pyannote diarization pipeline to free memory.")
+            self._pyannote_pipeline = None
             self._clear_cuda_cache()
 
     def get_whisper_model(self) -> Any:
@@ -135,7 +133,7 @@ class ModelManager:
 
             if self.settings.low_vram_mode:
                 self.unload_eureka_audio()
-                self.unload_campplus()
+                self.unload_pyannote()
 
             hw = self.get_hardware_info()
             compute_type = self.settings.whisper_compute_type
@@ -176,7 +174,7 @@ class ModelManager:
 
             if self.settings.low_vram_mode:
                 self.unload_whisper()
-                self.unload_campplus()
+                self.unload_pyannote()
 
             hw = self.get_hardware_info()
             model_id = self.settings.eureka_audio_model_id
@@ -282,24 +280,11 @@ class ModelManager:
                     f"Failed to load Eureka-Audio model '{model_id}': {exc}"
                 ) from exc
 
-    def get_vad_model(self) -> Any:
-        """Load and return cached Silero VAD model."""
+    def get_pyannote_pipeline(self) -> Any:
+        """Load and return pyannote.audio speaker diarization pipeline."""
         with self._lock:
-            if self._vad_model is not None:
-                return self._vad_model
-            try:
-                from silero_vad import load_silero_vad
-
-                self._vad_model = load_silero_vad()
-                return self._vad_model
-            except Exception as exc:
-                raise ModelInferenceError(f"Failed to load Silero VAD model: {exc}") from exc
-
-    def get_campplus_model(self) -> Any:
-        """Load and return CAM++ speaker embedding model."""
-        with self._lock:
-            if self._campplus_model is not None:
-                return self._campplus_model
+            if self._pyannote_pipeline is not None:
+                return self._pyannote_pipeline
 
             if self.settings.low_vram_mode:
                 self.unload_whisper()
@@ -307,48 +292,24 @@ class ModelManager:
 
             hw = self.get_hardware_info()
             model_id = self.settings.diarization_model_id
-            ms_cache = self.settings.model_cache_dir.resolve() / "modelscope"
-            ms_cache.mkdir(parents=True, exist_ok=True)
+            hf_token = os.environ.get("HF_TOKEN") or None
 
-            # Check standard ModelScope local snapshot path first
-            ms_folder = model_id.replace("/", "--")
-            local_dir = ms_cache / "models" / ms_folder / "snapshots" / "master"
-            ckpt_path = local_dir / "campplus_cn_common.bin"
-
+            logger.info("Loading pyannote pipeline '%s' on device='%s'", model_id, hw.device)
             try:
                 import torch
+                from pyannote.audio import Pipeline
 
-                from app.services.campplus_arch import CAMPPlus
+                try:
+                    pipeline = Pipeline.from_pretrained(model_id, token=hf_token)
+                except TypeError:
+                    pipeline = Pipeline.from_pretrained(model_id, use_auth_token=hf_token)
 
-                if not ckpt_path.is_file():
-                    if self.settings.hf_hub_offline:
-                        raise FileNotFoundError(
-                            f"CAM++ checkpoint not found locally at {ckpt_path} while HF_HUB_OFFLINE=true."
-                        )
-                    from modelscope import snapshot_download
-
-                    downloaded_dir = Path(snapshot_download(model_id, cache_dir=str(ms_cache)))
-                    ckpt_path = downloaded_dir / "campplus_cn_common.bin"
-
-                model = CAMPPlus(
-                    feat_dim=80,
-                    embedding_size=192,
-                    growth_rate=32,
-                    bn_size=4,
-                    init_channels=128,
-                    config_str="batchnorm-relu",
-                    memory_efficient=True,
-                )
-                state = torch.load(str(ckpt_path), map_location="cpu", weights_only=True)
-                model.load_state_dict(state, strict=True)
-                model.to(torch.device(hw.device))
-                model.eval()
-                self._campplus_model = model
-                logger.info("Loaded CAM++ model '%s' on device='%s'.", model_id, hw.device)
-                return self._campplus_model
+                pipeline.to(torch.device(hw.device))
+                self._pyannote_pipeline = pipeline
+                return self._pyannote_pipeline
             except Exception as exc:
                 raise ModelInferenceError(
-                    f"Failed to load CAM++ model '{model_id}': {exc}"
+                    f"Failed to load pyannote pipeline '{model_id}': {exc}"
                 ) from exc
 
     def get_models_status(self) -> list[ModelInfo]:
@@ -364,12 +325,12 @@ class ModelManager:
                 notes=f"compute_type={self.settings.whisper_compute_type}",
             ),
             ModelInfo(
-                name="Speaker Diarization (CAM++ / 3D-Speaker)",
+                name="Speaker Diarization (pyannote.audio)",
                 model_id=self.settings.diarization_model_id,
                 enabled=self.settings.enable_diarization,
-                loaded=self._campplus_model is not None,
+                loaded=self._pyannote_pipeline is not None,
                 device=hw.device,
-                notes=f"7.18M params · threshold={self.settings.diarization_cluster_threshold}",
+                notes="offline cached" if self.settings.hf_hub_offline else "online/cached",
             ),
             ModelInfo(
                 name="Audio Understanding (Eureka-Audio-Instruct)",

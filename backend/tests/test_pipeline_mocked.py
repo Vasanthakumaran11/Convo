@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.db.models import AudioFile, ProcessingJob
 from app.services.audio_understanding import AudioUnderstandingResult, InterpretedAudioEvent
+from app.services.diarization import DiarizationResult
 from app.services.pipeline import Phase1Pipeline
 from app.services.report_service import ReportService
 from app.services.transcription import TranscribedSegment, TranscriptionResult
@@ -51,6 +52,11 @@ class _MockUnderstandingService:
         )
 
 
+class _MockDiarizationService:
+    def diarize(self, wav_path: Path, **_kwargs) -> DiarizationResult:
+        return DiarizationResult(enabled=False)
+
+
 def test_phase1_pipeline_and_report_export(test_db_session, tmp_storage):
     wav_bytes = make_wav_bytes(duration_sec=1.0)
     stored_key = tmp_storage.save_file(io.BytesIO(wav_bytes), "raw/test_pipe.wav")
@@ -72,6 +78,7 @@ def test_phase1_pipeline_and_report_export(test_db_session, tmp_storage):
     pipeline = Phase1Pipeline(
         storage=tmp_storage,
         transcription=_MockTranscriptionService(),
+        diarization=_MockDiarizationService(),
         understanding=_MockUnderstandingService(),
     )
     pipeline.run(db=test_db_session, job=job, audio=audio)

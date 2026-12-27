@@ -97,12 +97,12 @@ class Phase1Pipeline:
         metrics["transcription_seconds"] = round(time.perf_counter() - t_stt, 3)
         metrics["segment_count"] = len(stt_result.segments)
 
-        # Stage 3: Speaker Diarization (Silero VAD + CAM++ + Clustering)
+        # Stage 3: Speaker Diarization (pyannote.audio)
         report_progress(
             "diarizing",
             50.0,
             "diarization",
-            "Identifying speakers (Silero VAD + CAM++ embeddings)...",
+            "Identifying speakers (pyannote.audio)...",
         )
         t_dia = time.perf_counter()
         dia_result = self.diarization.diarize(
@@ -217,7 +217,7 @@ class Phase1Pipeline:
                     }
                     for t in dia_result.turns
                 ],
-                "note": "Speech segments and CAM++ speaker turns are verified model detections.",
+                "note": "Speech segments and pyannote speaker turns are verified model detections.",
             },
             inferred_interpretations_json={
                 "model": "Eureka-Audio-Instruct" if eureka_result.enabled else "disabled",

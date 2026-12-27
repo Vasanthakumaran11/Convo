@@ -18,4 +18,4 @@ def test_models_health_endpoint(client):
     models = body["data"]["models"]
     assert len(models) == 3
     assert any("faster-whisper" in m["name"] for m in models)
-    assert any("CAM++" in m["name"] for m in models)
+    assert any("Speaker Diarization" in m["name"] for m in models)

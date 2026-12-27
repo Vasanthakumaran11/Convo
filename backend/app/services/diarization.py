@@ -1,4 +1,4 @@
-"""Phase 2 Speaker Diarization: Silero VAD + CAM++ Embeddings + Dynamic Clustering + Alignment."""
+"""Phase 2 Speaker Diarization powered by pyannote.audio."""
 
 from __future__ import annotations
 
@@ -9,8 +9,6 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 import torch
-import torchaudio.compliance.kaldi as kaldi
-from sklearn.cluster import AgglomerativeClustering
 
 from app.core.config import Settings, get_settings
 from app.core.logging import get_logger
@@ -52,7 +50,7 @@ class DiarizationResult:
 
 
 class DiarizationService:
-    """Modular VAD -> CAM++ embedding -> clustering -> transcript alignment service."""
+    """Runs pyannote.audio speaker diarization and aligns turns with Whisper segments."""
 
     def __init__(
         self,
@@ -69,7 +67,7 @@ class DiarizationService:
         min_speakers: int | None = None,
         max_speakers: int | None = None,
     ) -> DiarizationResult:
-        """Detect speech regions, extract CAM++ embeddings, cluster, and merge turns."""
+        """Identify speaker turns and compute sorted speaker statistics."""
         enabled = (
             enable_override if enable_override is not None else self.settings.enable_diarization
         )
@@ -85,35 +83,12 @@ class DiarizationService:
 
                 audio = librosa.resample(audio, orig_sr=sr, target_sr=TARGET_SR)
 
-            vad_windows = self._extract_vad_windows(audio)
-            if not vad_windows:
-                return DiarizationResult(enabled=True, turns=[], speakers=[])
-
-            campplus = self.model_manager.get_campplus_model()
-            device = next(campplus.parameters()).device
-
-            embeddings: list[np.ndarray] = []
-            valid_windows: list[tuple[float, float]] = []
-            for start_t, end_t in vad_windows:
-                chunk = audio[int(start_t * TARGET_SR) : int(end_t * TARGET_SR)]
-                if len(chunk) < int(0.35 * TARGET_SR):
-                    continue
-                embeddings.append(self._extract_embedding(campplus, chunk, device))
-                valid_windows.append((start_t, end_t))
-
-            if not embeddings:
-                return DiarizationResult(enabled=True, turns=[], speakers=[])
-
-            turns = self._cluster_and_merge(
-                valid_windows,
-                np.vstack(embeddings),
-                threshold=self.settings.diarization_cluster_threshold,
-                min_speakers=min_speakers,
-                max_speakers=max_speakers,
+            turns = self._diarize_pyannote(
+                audio, min_speakers=min_speakers, max_speakers=max_speakers
             )
             stats = self._compute_speaker_stats(turns)
             logger.info(
-                "CAM++ diarization detected %d speakers across %d turns.",
+                "pyannote diarization detected %d speakers across %d turns.",
                 len(stats),
                 len(turns),
             )
@@ -122,106 +97,65 @@ class DiarizationService:
             logger.warning("Speaker diarization degraded gracefully: %s", exc)
             return DiarizationResult(enabled=True, error_note=str(exc))
 
-    def _extract_vad_windows(self, audio: np.ndarray) -> list[tuple[float, float]]:
-        from silero_vad import get_speech_timestamps
-
-        vad_model = self.model_manager.get_vad_model()
-        speech_ts = get_speech_timestamps(
-            torch.from_numpy(audio),
-            vad_model,
-            sampling_rate=TARGET_SR,
-            return_seconds=True,
-        )
-
-        win_sec = self.settings.diarization_window_seconds
-        hop_sec = self.settings.diarization_hop_seconds
-        windows: list[tuple[float, float]] = []
-
-        for seg in speech_ts:
-            s_t, e_t = float(seg["start"]), float(seg["end"])
-            if e_t - s_t < 0.4:
-                continue
-            if e_t - s_t <= win_sec:
-                windows.append((round(s_t, 3), round(e_t, 3)))
-            else:
-                cur = s_t
-                while cur < e_t - 0.35:
-                    end = min(e_t, cur + win_sec)
-                    if end - cur >= 0.4:
-                        windows.append((round(cur, 3), round(end, 3)))
-                    if end >= e_t:
-                        break
-                    cur += hop_sec
-        return windows
-
-    @staticmethod
-    @torch.no_grad()
-    def _extract_embedding(model, chunk: np.ndarray, device: torch.device) -> np.ndarray:
-        waveform = torch.from_numpy(chunk).float().unsqueeze(0)
-        feat = kaldi.fbank(waveform, num_mel_bins=80, sample_frequency=TARGET_SR, dither=0.0)
-        feat = feat - feat.mean(dim=0, keepdim=True)
-        emb = model(feat.unsqueeze(0).to(device)).squeeze(0).cpu().numpy()
-        return emb / (np.linalg.norm(emb) + 1e-8)
-
-    @staticmethod
-    def _cluster_and_merge(
-        windows: list[tuple[float, float]],
-        emb_matrix: np.ndarray,
-        threshold: float,
+    def _diarize_pyannote(
+        self,
+        audio: np.ndarray,
         min_speakers: int | None = None,
         max_speakers: int | None = None,
     ) -> list[SpeakerTurn]:
-        n_samples = len(emb_matrix)
-        if n_samples == 1:
-            raw_labels = np.array([0])
-        elif min_speakers is not None and max_speakers is not None and min_speakers == max_speakers:
-            k = min(max(1, min_speakers), n_samples)
-            raw_labels = AgglomerativeClustering(
-                n_clusters=k, metric="cosine", linkage="average"
-            ).fit_predict(emb_matrix)
-        else:
-            raw_labels = AgglomerativeClustering(
-                n_clusters=None,
-                metric="cosine",
-                linkage="average",
-                distance_threshold=threshold,
-            ).fit_predict(emb_matrix)
+        """Run pyannote.audio diarization and sort speakers by speaking duration descending."""
+        pipeline = self.model_manager.get_pyannote_pipeline()
+        audio_input = {
+            "waveform": torch.from_numpy(audio).unsqueeze(0).float(),
+            "sample_rate": TARGET_SR,
+        }
+        kwargs: dict[str, int] = {}
+        if min_speakers is not None:
+            kwargs["min_speakers"] = min_speakers
+        if max_speakers is not None:
+            kwargs["max_speakers"] = max_speakers
 
-            unique_count = len(set(raw_labels.tolist()))
-            if max_speakers is not None and unique_count > max_speakers:
-                k = min(max(1, max_speakers), n_samples)
-                raw_labels = AgglomerativeClustering(
-                    n_clusters=k, metric="cosine", linkage="average"
-                ).fit_predict(emb_matrix)
-            elif min_speakers is not None and unique_count < min_speakers and n_samples >= min_speakers:
-                raw_labels = AgglomerativeClustering(
-                    n_clusters=min_speakers, metric="cosine", linkage="average"
-                ).fit_predict(emb_matrix)
+        output = pipeline(audio_input, **kwargs)
+        annotation = getattr(output, "speaker_diarization", output)
 
-        # Compute total speaking duration and earliest start time per cluster
-        cluster_durations: dict[int, float] = defaultdict(float)
-        cluster_first_seen: dict[int, float] = {}
-        for (ws, we), cid in zip(windows, raw_labels):
-            cid_int = int(cid)
-            cluster_durations[cid_int] += max(0.0, we - ws)
-            if cid_int not in cluster_first_seen or ws < cluster_first_seen[cid_int]:
-                cluster_first_seen[cid_int] = ws
+        raw_turns: list[tuple[float, float, str]] = []
+        for turn, _, raw_spk in annotation.itertracks(yield_label=True):
+            s_t = round(float(turn.start), 3)
+            e_t = round(float(turn.end), 3)
+            if e_t > s_t:
+                raw_turns.append((s_t, e_t, raw_spk))
 
-        # Sort clusters by speaking time descending (highest percentage first), then earliest turn
-        sorted_cids = sorted(
-            cluster_durations.keys(),
-            key=lambda c: (-cluster_durations[c], cluster_first_seen[c]),
+        return self._normalize_and_merge_turns(raw_turns)
+
+    @staticmethod
+    def _normalize_and_merge_turns(
+        raw_turns: list[tuple[float, float, str]],
+    ) -> list[SpeakerTurn]:
+        """Sort raw speaker IDs by total speaking time descending and merge adjacent turns."""
+        if not raw_turns:
+            return []
+
+        durations: dict[str, float] = defaultdict(float)
+        first_seen: dict[str, float] = {}
+        for s_t, e_t, raw_spk in raw_turns:
+            durations[raw_spk] += e_t - s_t
+            if raw_spk not in first_seen or s_t < first_seen[raw_spk]:
+                first_seen[raw_spk] = s_t
+
+        sorted_raw = sorted(
+            durations.keys(),
+            key=lambda spk: (-durations[spk], first_seen[spk]),
         )
-        label_map = {cid: f"Speaker {idx}" for idx, cid in enumerate(sorted_cids, start=1)}
+        label_map = {raw: f"Speaker {idx}" for idx, raw in enumerate(sorted_raw, start=1)}
 
-        turns: list[SpeakerTurn] = []
-        for (ws, we), cid in zip(windows, raw_labels):
-            spk = label_map[int(cid)]
-            if turns and turns[-1].speaker_label == spk and ws <= turns[-1].end_time + 0.3:
-                turns[-1].end_time = max(turns[-1].end_time, we)
+        merged: list[SpeakerTurn] = []
+        for s_t, e_t, raw_spk in raw_turns:
+            spk = label_map[raw_spk]
+            if merged and merged[-1].speaker_label == spk and s_t <= merged[-1].end_time + 0.25:
+                merged[-1].end_time = max(merged[-1].end_time, e_t)
             else:
-                turns.append(SpeakerTurn(speaker_label=spk, start_time=ws, end_time=we))
-        return turns
+                merged.append(SpeakerTurn(speaker_label=spk, start_time=s_t, end_time=e_t))
+        return merged
 
     @staticmethod
     def _compute_speaker_stats(turns: list[SpeakerTurn]) -> list[SpeakerStats]:
@@ -269,7 +203,6 @@ def align_segments_with_speakers(
                 best_label = turn.speaker_label
 
         if best_label is None:
-            # Nearest-turn fallback when segment falls between VAD boundaries
             seg_mid = (seg.start_time + seg.end_time) / 2.0
             nearest = min(
                 turns,
