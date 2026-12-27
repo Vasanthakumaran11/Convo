@@ -33,7 +33,7 @@ export function AudioUploader({ onFileSelected, isUploading }: AudioUploaderProp
           Upload Audio Recording
         </h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-          WAV, MP3, M4A, FLAC, OGG, WEBM, AAC, or OPUS up to 500 MB.
+          All audio & media formats supported via FFmpeg (WAV, MP3, M4A, FLAC, OGG, WMA, AIFF, OPUS, WEBM, MP4, etc.) up to 500 MB.
         </p>
       </div>
 
@@ -59,7 +59,7 @@ export function AudioUploader({ onFileSelected, isUploading }: AudioUploaderProp
         <input
           ref={inputRef}
           type="file"
-          accept=".wav,.mp3,.m4a,.flac,.ogg,.webm,.aac,.opus,audio/*"
+          accept="audio/*,video/*"
           className="hidden"
           onChange={(e) => handleFiles(e.target.files)}
         />
