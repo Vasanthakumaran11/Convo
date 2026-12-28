@@ -1,5 +1,5 @@
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
-import { Badge, Card, ProgressBar } from "@/components/ui/primitives";
+import { AlertCircle, Ban, CheckCircle2, Loader2 } from "lucide-react";
+import { Badge, Button, Card, ProgressBar } from "@/components/ui/primitives";
 
 interface JobProgressBannerProps {
   status: string;
@@ -7,6 +7,8 @@ interface JobProgressBannerProps {
   currentStage: string;
   message?: string | null;
   error?: string | null;
+  onAbort?: () => void;
+  isAborting?: boolean;
 }
 
 export function JobProgressBanner({
@@ -15,9 +17,13 @@ export function JobProgressBanner({
   currentStage,
   message,
   error,
+  onAbort,
+  isAborting,
 }: JobProgressBannerProps) {
   const isFailed = status === "failed";
   const isCompleted = status === "completed";
+  const isCancelled = status === "cancelled";
+  const isRunning = !isFailed && !isCompleted && !isCancelled;
 
   return (
     <Card className="space-y-3">
@@ -25,6 +31,8 @@ export function JobProgressBanner({
         <div className="flex items-center gap-2.5">
           {isFailed ? (
             <AlertCircle className="h-5 w-5 text-rose-500 dark:text-rose-400" />
+          ) : isCancelled ? (
+            <Ban className="h-5 w-5 text-amber-500 dark:text-amber-400" />
           ) : isCompleted ? (
             <CheckCircle2 className="h-5 w-5 text-blue-600 dark:text-[#76E05E]" />
           ) : (
@@ -39,7 +47,12 @@ export function JobProgressBanner({
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Badge tone={isFailed ? "error" : isCompleted ? "success" : "info"}>
+          {isRunning && onAbort && (
+            <Button variant="danger" size="sm" onClick={onAbort} disabled={isAborting}>
+              {isAborting ? "Aborting…" : "Abort"}
+            </Button>
+          )}
+          <Badge tone={isFailed ? "error" : isCancelled ? "warning" : isCompleted ? "success" : "info"}>
             {status.toUpperCase()}
           </Badge>
           <span className="font-mono text-xs text-slate-700 dark:text-zinc-300">

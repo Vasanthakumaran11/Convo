@@ -64,6 +64,9 @@ export const apiClient = {
 
   getJob: (jobId: string) => request<ProcessingJob>(`/jobs/${jobId}`),
 
+  cancelJob: (jobId: string) =>
+    request<ProcessingJob>(`/jobs/${jobId}/cancel`, { method: "POST" }),
+
   getReportByJob: (jobId: string) =>
     request<AnalysisReport>(`/reports/by-job/${jobId}`),
 

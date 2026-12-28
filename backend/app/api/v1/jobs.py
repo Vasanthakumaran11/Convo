@@ -65,3 +65,28 @@ def list_jobs(db: Session = Depends(get_db)) -> APIResponse[list[ProcessingJobRe
     """List recent processing jobs."""
     jobs = db.scalars(select(ProcessingJob).order_by(ProcessingJob.created_at.desc()).limit(50)).all()
     return APIResponse(data=[ProcessingJobResponse.model_validate(j) for j in jobs])
+
+
+@router.post("/{job_id}/cancel", response_model=APIResponse[ProcessingJobResponse])
+def cancel_job(
+    job_id: str,
+    db: Session = Depends(get_db),
+    job_manager: JobManager = Depends(get_job_manager),
+) -> APIResponse[ProcessingJobResponse]:
+    """Abort a queued or in-progress processing job."""
+    job = db.get(ProcessingJob, job_id)
+    if not job:
+        raise NotFoundError("ProcessingJob", job_id)
+
+    if job.status not in ("completed", "failed", "cancelled"):
+        job.status = "cancelled"
+        job.current_stage = "cancelled"
+        job.status_message = "Aborted by user."
+        db.commit()
+        db.refresh(job)
+        job_manager.cancel_job(job_id)
+
+    return APIResponse(
+        data=ProcessingJobResponse.model_validate(job),
+        message="Job aborted.",
+    )

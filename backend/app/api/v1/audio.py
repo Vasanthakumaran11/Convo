@@ -54,12 +54,8 @@ def upload_audio(
     """Upload or submit a recorded audio file, validate it, and extract metadata."""
     settings = get_settings()
     filename = file.filename or "recording.webm"
-    ext = Path(filename).suffix.lower()
+    ext = Path(filename).suffix.lower() or ".bin"
 
-    if ext not in settings.allowed_audio_extensions:
-        raise ValidationError(
-            f"Unsupported audio format '{ext}'. Allowed: {', '.join(settings.allowed_audio_extensions)}"
-        )
     if source_type not in ("upload", "microphone"):
         raise ValidationError("source_type must be 'upload' or 'microphone'.")
 
@@ -79,7 +75,14 @@ def upload_audio(
     stored_key = storage.save_file(file.file, rel_path)
     local_path = storage.get_local_path(stored_key)
 
-    meta = AudioPreprocessingService().extract_metadata(local_path)
+    preproc = AudioPreprocessingService()
+    if not preproc.has_audio_stream(local_path):
+        storage.delete(stored_key)
+        raise ValidationError(
+            f"Unsupported or invalid audio file '{filename}'. No decodable audio stream found."
+        )
+
+    meta = preproc.extract_metadata(local_path)
 
     audio = AudioFile(
         id=audio_id,
@@ -130,6 +133,16 @@ def stream_audio(
     audio = db.get(AudioFile, audio_id)
     if not audio:
         raise NotFoundError("AudioFile", audio_id)
+    browser_native = {"wav", "mp3", "ogg", "opus", "webm", "m4a", "aac", "flac"}
+    if audio.format.lower() not in browser_native and audio.preprocessed_path:
+        wav_path = storage.get_local_path(audio.preprocessed_path)
+        if wav_path.is_file():
+            return FileResponse(
+                path=wav_path,
+                media_type="audio/wav",
+                filename=f"{Path(audio.original_filename).stem}.wav",
+            )
+
     local_path = storage.get_local_path(audio.stored_path)
     if not local_path.is_file():
         raise NotFoundError("AudioFileBinary", audio_id)

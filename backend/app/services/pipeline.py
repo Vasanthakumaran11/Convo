@@ -20,7 +20,11 @@ from app.db.models import (
 )
 from app.services.audio_preprocessing import AudioPreprocessingService
 from app.services.audio_understanding import AudioUnderstandingService
-from app.services.diarization import DiarizationService, align_segments_with_speakers
+from app.services.diarization import (
+    DiarizationService,
+    align_segments_with_speakers,
+    build_speaker_segments,
+)
 from app.services.transcription import TranscriptionService
 from app.storage.base import StorageBackend
 
@@ -132,23 +136,44 @@ class Phase1Pipeline:
             db.flush()
             speaker_id_map[spk_stat.speaker_label] = spk_row.id
 
-        segment_speaker_labels = align_segments_with_speakers(stt_result.segments, dia_result.turns)
-
-        for seg in stt_result.segments:
-            spk_label = segment_speaker_labels.get(seg.segment_index)
-            db.add(
-                TranscriptSegment(
-                    job_id=job.id,
-                    speaker_id=speaker_id_map.get(spk_label) if spk_label else None,
-                    segment_index=seg.segment_index,
-                    start_time=seg.start_time,
-                    end_time=seg.end_time,
-                    text=seg.text,
-                    language=seg.language,
-                    confidence=seg.confidence,
-                    is_overlapping=False,
-                )
+        if dia_result.turns and stt_result.words:
+            aligned_segments = build_speaker_segments(
+                words=stt_result.words,
+                turns=dia_result.turns,
+                language=stt_result.detected_language,
             )
+            for seg in aligned_segments:
+                db.add(
+                    TranscriptSegment(
+                        job_id=job.id,
+                        speaker_id=speaker_id_map.get(seg.speaker_label),
+                        segment_index=seg.segment_index,
+                        start_time=seg.start_time,
+                        end_time=seg.end_time,
+                        text=seg.text,
+                        language=seg.language,
+                        confidence=seg.confidence,
+                        is_overlapping=False,
+                    )
+                )
+            metrics["segment_count"] = len(aligned_segments)
+        else:
+            segment_speaker_labels = align_segments_with_speakers(stt_result.segments, dia_result.turns)
+            for seg in stt_result.segments:
+                spk_label = segment_speaker_labels.get(seg.segment_index)
+                db.add(
+                    TranscriptSegment(
+                        job_id=job.id,
+                        speaker_id=speaker_id_map.get(spk_label) if spk_label else None,
+                        segment_index=seg.segment_index,
+                        start_time=seg.start_time,
+                        end_time=seg.end_time,
+                        text=seg.text,
+                        language=seg.language,
+                        confidence=seg.confidence,
+                        is_overlapping=False,
+                    )
+                )
         db.commit()
 
         # Stage 4: Holistic Audio Understanding (Eureka-Audio-Instruct)

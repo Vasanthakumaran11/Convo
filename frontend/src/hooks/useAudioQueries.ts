@@ -31,7 +31,9 @@ export function useJobQuery(jobId: string | undefined) {
     enabled: Boolean(jobId),
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (!status || status === "completed" || status === "failed") return false;
+      if (!status || status === "completed" || status === "failed" || status === "cancelled") {
+        return false;
+      }
       return 2000;
     },
   });

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -80,7 +81,8 @@ class AudioUnderstandingService:
 
             chunk_sec = self.settings.eureka_chunk_seconds
             chunk_samples = int(chunk_sec * target_sr)
-            windows = self._select_windows(len(audio), chunk_samples, max_windows=4)
+            max_win = 1 if total_duration <= 60.0 else 2
+            windows = self._select_windows(len(audio), chunk_samples, max_windows=max_win)
 
             window_descriptions: list[str] = []
             interpreted_events: list[InterpretedAudioEvent] = []
@@ -252,18 +254,24 @@ class AudioUnderstandingService:
             tid for tid in (tokenizer.eos_token_id, im_end_id) if isinstance(tid, int) and tid >= 0
         ]
 
-        with torch.no_grad():
-            generate_ids = model.generate(
-                input_ids=input_ids,
-                attention_mask=attention_mask,
-                token_type_ids=token_type_ids,
-                mel_batch_list=mel_batch,
-                max_new_tokens=220,
-                do_sample=False,
-                repetition_penalty=1.1,
-                eos_token_id=eos_ids or tokenizer.eos_token_id,
-                pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=".*past_key_values.*deprecated.*",
+                category=FutureWarning,
             )
+            with torch.no_grad():
+                generate_ids = model.generate(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    token_type_ids=token_type_ids,
+                    mel_batch_list=mel_batch,
+                    max_new_tokens=150,
+                    do_sample=False,
+                    repetition_penalty=1.1,
+                    eos_token_id=eos_ids or tokenizer.eos_token_id,
+                    pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
+                )
 
         input_len = input_ids.size(1)
         generated_ids = generate_ids[:, input_len:]

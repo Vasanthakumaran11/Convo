@@ -37,6 +37,34 @@ def is_ffmpeg_available() -> bool:
 class AudioPreprocessingService:
     """Handles metadata extraction and normalization to 16kHz mono WAV."""
 
+    def has_audio_stream(self, file_path: Path) -> bool:
+        """Return True if the file contains a decodable audio stream (via ffprobe or soundfile)."""
+        if shutil.which("ffprobe"):
+            try:
+                cmd = [
+                    "ffprobe",
+                    "-v",
+                    "quiet",
+                    "-print_format",
+                    "json",
+                    "-show_streams",
+                    "-select_streams",
+                    "a",
+                    str(file_path),
+                ]
+                proc = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=15)
+                payload = json.loads(proc.stdout)
+                if payload.get("streams"):
+                    return True
+            except Exception:
+                pass
+
+        try:
+            info = sf.info(str(file_path))
+            return info.frames > 0 and info.samplerate > 0
+        except Exception:
+            return False
+
     def extract_metadata(self, file_path: Path) -> AudioMetadata:
         """Extract duration, sample rate, and channels using ffprobe with soundfile fallback."""
         ext = file_path.suffix.lstrip(".").lower() or "unknown"

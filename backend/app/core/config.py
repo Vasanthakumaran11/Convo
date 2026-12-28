@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     whisper_compute_type: Literal["auto", "float16", "int8_float16", "int8", "float32"] = "auto"
     whisper_beam_size: int = Field(default=5, ge=1, le=10)
     whisper_vad_filter: bool = True
+    whisper_segment_interval_seconds: float = Field(default=5.0, ge=1.0, le=60.0)
 
     # Phase 1: Audio Understanding (Eureka-Audio-Instruct)
     enable_audio_understanding: bool = True

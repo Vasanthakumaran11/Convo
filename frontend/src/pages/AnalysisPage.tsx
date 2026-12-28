@@ -1,6 +1,7 @@
 import { ArrowLeft, Users } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { AudioInsightsPanel } from "@/components/analysis/AudioInsightsPanel";
 import { EurekaBot } from "@/components/analysis/EurekaBot";
 import { JobProgressBanner } from "@/components/analysis/JobProgressBanner";
@@ -14,11 +15,26 @@ import { apiClient } from "@/lib/api-client";
 
 export function AnalysisPage() {
   const { audioId, jobId } = useParams<{ audioId: string; jobId: string }>();
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"transcript" | "timeline">("transcript");
+  const [isAborting, setIsAborting] = useState(false);
 
   const { data: job } = useJobQuery(jobId);
-  const isRunning = Boolean(job && job.status !== "completed" && job.status !== "failed");
+  const isRunning = Boolean(
+    job && job.status !== "completed" && job.status !== "failed" && job.status !== "cancelled"
+  );
   const wsEvent = useJobWebSocket(jobId, isRunning);
+
+  const handleAbort = async () => {
+    if (!jobId || isAborting) return;
+    setIsAborting(true);
+    try {
+      await apiClient.cancelJob(jobId);
+      await queryClient.invalidateQueries({ queryKey: ["job", jobId] });
+    } finally {
+      setIsAborting(false);
+    }
+  };
 
   const effectiveStatus = wsEvent?.status || job?.status || "queued";
   const effectiveProgress = wsEvent?.progress_percent ?? job?.progress_percent ?? 0;
@@ -49,6 +65,8 @@ export function AnalysisPage() {
         currentStage={effectiveStage}
         message={effectiveMessage}
         error={effectiveError}
+        onAbort={handleAbort}
+        isAborting={isAborting}
       />
 
       <WaveformPlayer

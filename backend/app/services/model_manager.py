@@ -89,6 +89,7 @@ class ModelManager:
 
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
         except Exception:
             pass
 
@@ -113,6 +114,10 @@ class ModelManager:
             or self._eureka_feature_extractor is not None
         ):
             logger.info("Unloading Eureka-Audio model to free memory.")
+            try:
+                self._eureka_model.to("cpu")
+            except Exception:
+                pass
             self._eureka_model = None
             self._eureka_tokenizer = None
             self._eureka_feature_extractor = None
@@ -122,6 +127,12 @@ class ModelManager:
         """Unload pyannote diarization pipeline from memory/VRAM."""
         if self._pyannote_pipeline is not None:
             logger.info("Unloading pyannote diarization pipeline to free memory.")
+            try:
+                import torch
+
+                self._pyannote_pipeline.to(torch.device("cpu"))
+            except Exception:
+                pass
             self._pyannote_pipeline = None
             self._clear_cuda_cache()
 

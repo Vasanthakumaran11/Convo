@@ -11,10 +11,11 @@ from app.services.diarization import (
     SpeakerStats,
     SpeakerTurn,
     align_segments_with_speakers,
+    build_speaker_segments,
 )
 from app.services.pipeline import Phase1Pipeline
 from app.services.report_service import ReportService
-from app.services.transcription import TranscribedSegment, TranscriptionResult
+from app.services.transcription import TranscribedSegment, TranscriptionResult, WordItem
 from tests.conftest import make_wav_bytes
 
 
@@ -43,6 +44,27 @@ def test_normalize_and_merge_turns_sorts_by_speaking_duration():
     assert turns[0].speaker_label == "Speaker 2"
     assert turns[1].speaker_label == "Speaker 1"
     assert turns[1].start_time == 1.0 and turns[1].end_time == 3.6
+
+
+def test_build_speaker_segments_splits_immediately_on_speaker_change():
+    turns = [
+        SpeakerTurn(speaker_label="Speaker 1", start_time=0.0, end_time=2.5),
+        SpeakerTurn(speaker_label="Speaker 2", start_time=2.6, end_time=4.8),
+        SpeakerTurn(speaker_label="Speaker 1", start_time=5.0, end_time=7.0),
+    ]
+    words = [
+        WordItem(0.2, 0.7, " Good", 0.90),
+        WordItem(0.8, 1.4, " morning.", 0.94),
+        WordItem(2.7, 3.3, " Ready", 0.88),
+        WordItem(3.4, 4.1, " now.", 0.92),
+        WordItem(5.1, 5.8, " Great!", 0.95),
+    ]
+
+    segments = build_speaker_segments(words=words, turns=turns, language="en")
+    assert len(segments) == 3
+    assert (segments[0].speaker_label, segments[0].text) == ("Speaker 1", "Good morning.")
+    assert (segments[1].speaker_label, segments[1].text) == ("Speaker 2", "Ready now.")
+    assert (segments[2].speaker_label, segments[2].text) == ("Speaker 1", "Great!")
 
 
 def test_pipeline_with_mocked_diarization_and_speaker_rename(test_db_session, tmp_storage, client):

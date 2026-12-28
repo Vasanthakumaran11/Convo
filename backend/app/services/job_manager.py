@@ -26,6 +26,7 @@ class JobManager:
         # Single worker prevents concurrent GPU OOM on local hardware
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="convo-ai")
         self._subscribers: dict[str, set[WebSocket]] = defaultdict(set)
+        self._cancelled_jobs: set[str] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -62,7 +63,24 @@ class JobManager:
 
     def enqueue_job(self, job_id: str) -> None:
         """Schedule a job on the background AI worker pool."""
+        self._cancelled_jobs.discard(job_id)
         self._executor.submit(self._run_job_sync, job_id)
+
+    def cancel_job(self, job_id: str) -> None:
+        """Mark a queued or running job as cancelled and notify subscribers."""
+        self._cancelled_jobs.add(job_id)
+        self._broadcast_sync(
+            JobProgressEvent(
+                job_id=job_id,
+                status="cancelled",
+                progress_percent=0.0,
+                current_stage="cancelled",
+                message="Aborted by user.",
+            )
+        )
+
+    def is_cancelled(self, job_id: str) -> bool:
+        return job_id in self._cancelled_jobs
 
     def _run_job_sync(self, job_id: str) -> None:
         db = SessionLocal()
@@ -81,6 +99,8 @@ class JobManager:
             pipeline = Phase1Pipeline(storage=self.storage)
 
             def on_progress(status: str, pct: float, stage: str, msg: str) -> None:
+                if self.is_cancelled(job_id):
+                    raise InterruptedError("Job cancelled by user.")
                 self._broadcast_sync(
                     JobProgressEvent(
                         job_id=job_id,
@@ -91,7 +111,18 @@ class JobManager:
                     )
                 )
 
+            if self.is_cancelled(job_id):
+                raise InterruptedError("Job cancelled by user.")
             pipeline.run(db=db, job=job, audio=audio, on_progress=on_progress)
+        except InterruptedError:
+            logger.info("Job %s aborted by user.", job_id)
+            db.rollback()
+            job = db.get(ProcessingJob, job_id)
+            if job:
+                job.status = "cancelled"
+                job.current_stage = "cancelled"
+                job.status_message = "Aborted by user."
+                db.commit()
         except Exception as exc:
             logger.exception("Job %s failed: %s", job_id, exc)
             db.rollback()

@@ -13,7 +13,7 @@ import torch
 from app.core.config import Settings, get_settings
 from app.core.logging import get_logger
 from app.services.model_manager import ModelManager, get_model_manager
-from app.services.transcription import TranscribedSegment
+from app.services.transcription import TranscribedSegment, WordItem
 
 logger = get_logger(__name__)
 
@@ -47,6 +47,19 @@ class DiarizationResult:
     turns: list[SpeakerTurn] = field(default_factory=list)
     speakers: list[SpeakerStats] = field(default_factory=list)
     error_note: str | None = None
+
+
+@dataclass
+class SpeakerAlignedSegment:
+    """Variable-length transcript segment strictly belonging to a single speaker."""
+
+    segment_index: int
+    start_time: float
+    end_time: float
+    text: str
+    language: str
+    confidence: float | None
+    speaker_label: str
 
 
 class DiarizationService:
@@ -212,3 +225,71 @@ def align_segments_with_speakers(
 
         assignments[seg.segment_index] = best_label
     return assignments
+
+
+def _find_speaker_for_interval(start_t: float, end_t: float, turns: list[SpeakerTurn]) -> str:
+    """Return the speaker_label with maximum overlap for [start_t, end_t], or nearest turn."""
+    best_label: str | None = None
+    best_overlap = 0.0
+    for turn in turns:
+        overlap = min(end_t, turn.end_time) - max(start_t, turn.start_time)
+        if overlap > best_overlap:
+            best_overlap = overlap
+            best_label = turn.speaker_label
+
+    if best_label is not None:
+        return best_label
+
+    mid = (start_t + end_t) / 2.0
+    nearest = min(
+        turns,
+        key=lambda t: min(abs(mid - t.start_time), abs(mid - t.end_time)),
+    )
+    return nearest.speaker_label
+
+
+def build_speaker_segments(
+    words: list[WordItem],
+    turns: list[SpeakerTurn],
+    language: str,
+    max_pause_seconds: float = 1.5,
+) -> list[SpeakerAlignedSegment]:
+    """Assign each word to its pyannote speaker turn and split immediately on speaker change."""
+    if not words or not turns:
+        return []
+
+    aligned: list[SpeakerAlignedSegment] = []
+    current_words: list[WordItem] = []
+    current_speaker: str | None = None
+
+    def _flush() -> None:
+        if not current_words or current_speaker is None:
+            return
+        text = "".join(w.text for w in current_words).strip()
+        if not text:
+            return
+        probs = [w.confidence for w in current_words if w.confidence is not None]
+        avg_conf = round(sum(probs) / len(probs), 4) if probs else None
+        aligned.append(
+            SpeakerAlignedSegment(
+                segment_index=len(aligned),
+                start_time=current_words[0].start_time,
+                end_time=current_words[-1].end_time,
+                text=text,
+                language=language,
+                confidence=avg_conf,
+                speaker_label=current_speaker,
+            )
+        )
+
+    for word in words:
+        spk = _find_speaker_for_interval(word.start_time, word.end_time, turns)
+        gap = (word.start_time - current_words[-1].end_time) if current_words else 0.0
+        if current_speaker is not None and (spk != current_speaker or gap > max_pause_seconds):
+            _flush()
+            current_words = []
+        current_speaker = spk
+        current_words.append(word)
+
+    _flush()
+    return aligned
