@@ -74,6 +74,20 @@ class Settings(BaseSettings):
     enable_diarization: bool = True
     diarization_model_id: str = "pyannote/speaker-diarization-3.1"
 
+    # Phase 3: Overlapping Speech Separation (SepFormer WSJ02Mix)
+    enable_overlap_separation: bool = True
+    sepformer_model_id: str = "speechbrain/sepformer-wsj02mix"
+    min_overlap_seconds: float = Field(default=0.4, ge=0.1, le=5.0)
+    overlap_padding_seconds: float = Field(default=0.25, ge=0.0, le=2.0)
+    speaker_match_min_similarity: float = Field(default=0.35, ge=0.0, le=1.0)
+    speaker_match_min_margin: float = Field(default=0.05, ge=0.0, le=1.0)
+
+    # Phase 3: Environmental Sound Classification (PANNs CNN14)
+    enable_sound_events: bool = True
+    sound_event_threshold: float = Field(default=0.15, ge=0.05, le=0.95)
+    sound_event_min_duration: float = Field(default=0.3, ge=0.05, le=5.0)
+    sound_event_merge_gap: float = Field(default=0.5, ge=0.0, le=5.0)
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _resolve_sqlite_url(cls, value: str) -> str:

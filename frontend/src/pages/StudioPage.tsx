@@ -8,6 +8,8 @@ import { apiClient } from "@/lib/api-client";
 const UTILIZED_MODELS = [
   "Whisper Large V3 Turbo",
   "pyannote 3.1",
+  "SepFormer WSJ02Mix",
+  "PANNs CNN14",
 ];
 
 export function StudioPage() {
@@ -42,7 +44,7 @@ export function StudioPage() {
           Audio Intelligence <span className="text-blue-600 dark:text-[#00FF6A]">Studio</span>
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-zinc-300">
-          Upload or record audio for local Whisper transcription and pyannote speaker diarization.
+          Upload or record audio for local Whisper transcription, pyannote diarization, SepFormer overlap separation, and PANNs environmental sound classification.
         </p>
       </div>
 
@@ -53,7 +55,7 @@ export function StudioPage() {
       )}
 
       <Card className="p-5 dark:border-[#00FF6A]/25 dark:bg-gradient-to-br dark:from-[#171E19] dark:to-[#111512] dark:shadow-[0_0_24px_rgba(0,255,106,0.06)]">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {UTILIZED_MODELS.map((modelName) => (
             <div
               key={modelName}

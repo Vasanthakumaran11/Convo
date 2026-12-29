@@ -8,6 +8,8 @@ from app.db.models import AnalysisReport, AudioFile, ProcessingJob
 from app.schemas.report import (
     AnalysisReportResponse,
     AudioEventResponse,
+    OverlapRegionResponse,
+    SeparatedTranscriptResponse,
     SpeakerSummaryResponse,
     SpeakerTurnResponse,
     TimelineEntry,
@@ -96,6 +98,42 @@ class ReportService:
             for seg in job.segments
         ]
 
+        overlap_regions = [
+            OverlapRegionResponse(
+                start_time=float(reg["start_time"]),
+                end_time=float(reg["end_time"]),
+                duration=float(reg["duration"]),
+                speaker_labels=list(reg.get("speaker_labels", [])),
+                status=reg.get("status", "eligible"),
+                reason=reg.get("reason", ""),
+            )
+            for reg in verified.get("overlap_regions", [])
+        ]
+
+        separated_segments = []
+        for sseg in verified.get("separated_segments", []):
+            raw_spk = sseg.get("matched_speaker_label")
+            resolved_spk = (
+                (speaker_by_label[raw_spk].display_name or speaker_by_label[raw_spk].speaker_label)
+                if raw_spk and raw_spk in speaker_by_label
+                else raw_spk
+            )
+            separated_segments.append(
+                SeparatedTranscriptResponse(
+                    overlap_index=int(sseg["overlap_index"]),
+                    stream_name=sseg["stream_name"],
+                    start_time=float(sseg["start_time"]),
+                    end_time=float(sseg["end_time"]),
+                    text=sseg["text"],
+                    language=sseg.get("language"),
+                    confidence=sseg.get("confidence"),
+                    matched_speaker_label=resolved_spk,
+                    match_status=sseg.get("match_status", "uncertain"),
+                    match_confidence=sseg.get("match_confidence"),
+                    source_type=sseg.get("source_type", "sepformer_wsj02mix"),
+                )
+            )
+
         events = [
             AudioEventResponse(
                 id=ev.id,
@@ -125,6 +163,44 @@ class ReportService:
                     is_overlapping=seg.is_overlapping,
                 )
             )
+        for idx, sseg in enumerate(separated_segments):
+            spk_disp = (
+                sseg.matched_speaker_label
+                if sseg.match_status == "matched" and sseg.matched_speaker_label
+                else f"Uncertain ({sseg.stream_name})"
+            )
+            timeline.append(
+                TimelineEntry(
+                    id=f"sep-{sseg.overlap_index}-{idx}",
+                    entry_type="separated_speech",
+                    start_time=sseg.start_time,
+                    end_time=sseg.end_time,
+                    label=f"{spk_disp} · Separated",
+                    content=sseg.text,
+                    confidence=sseg.match_confidence or sseg.confidence,
+                    source_type=sseg.source_type,
+                    is_overlapping=True,
+                )
+            )
+        for idx, reg in enumerate(overlap_regions):
+            if reg.status != "eligible":
+                timeline.append(
+                    TimelineEntry(
+                        id=f"ov-{idx}",
+                        entry_type="overlap_indicator",
+                        start_time=reg.start_time,
+                        end_time=reg.end_time,
+                        label=(
+                            "Overlap (3+ Speakers · Unsupported)"
+                            if reg.status == "unsupported"
+                            else "Brief Overlap (<0.4s)"
+                        ),
+                        content=f"{', '.join(reg.speaker_labels)} — {reg.reason}",
+                        confidence=None,
+                        source_type="pyannote_overlap",
+                        is_overlapping=True,
+                    )
+                )
         for ev in events:
             timeline.append(
                 TimelineEntry(
@@ -159,6 +235,8 @@ class ReportService:
             speakers=speakers,
             speaker_turns=speaker_turns,
             segments=segments,
+            overlap_regions=overlap_regions,
+            separated_segments=separated_segments,
             events=events,
             timeline=timeline,
             created_at=report.created_at,

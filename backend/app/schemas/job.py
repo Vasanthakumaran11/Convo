@@ -15,6 +15,12 @@ class JobCreateRequest(BaseModel):
     enable_diarization: bool | None = Field(
         default=None, description="Override server default for pyannote.audio speaker diarization."
     )
+    enable_overlap_separation: bool | None = Field(
+        default=None, description="Override server default for SepFormer overlap separation."
+    )
+    enable_sound_events: bool | None = Field(
+        default=None, description="Override server default for PANNs CNN14 sound event detection."
+    )
     min_speakers: int | None = Field(default=None, ge=1, le=20)
     max_speakers: int | None = Field(default=None, ge=1, le=20)
 

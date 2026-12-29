@@ -16,6 +16,8 @@ def test_models_health_endpoint(client):
     body = resp.json()
     assert body["success"] is True
     models = body["data"]["models"]
-    assert len(models) == 2
+    assert len(models) == 4
     assert any("faster-whisper" in m["name"] for m in models)
     assert any("Speaker Diarization" in m["name"] for m in models)
+    assert any("SepFormer" in m["name"] for m in models)
+    assert any("PANNs CNN14" in m["name"] for m in models)

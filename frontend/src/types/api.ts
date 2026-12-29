@@ -94,7 +94,7 @@ export interface AudioEventItem {
 
 export interface TimelineEntry {
   id: string;
-  entry_type: "speech" | "audio_event";
+  entry_type: "speech" | "separated_speech" | "overlap_indicator" | "audio_event";
   start_time: number;
   end_time: number;
   label: string;
@@ -102,6 +102,29 @@ export interface TimelineEntry {
   confidence?: number | null;
   source_type: string;
   is_overlapping: boolean;
+}
+
+export interface OverlapRegion {
+  start_time: number;
+  end_time: number;
+  duration: number;
+  speaker_labels: string[];
+  status: "eligible" | "too_short" | "unsupported";
+  reason: string;
+}
+
+export interface SeparatedTranscriptSegment {
+  overlap_index: number;
+  stream_name: string;
+  start_time: number;
+  end_time: number;
+  text: string;
+  language?: string | null;
+  confidence?: number | null;
+  matched_speaker_label?: string | null;
+  match_status: "matched" | "uncertain";
+  match_confidence?: number | null;
+  source_type: string;
 }
 
 export interface SpeakerSummary {
@@ -138,6 +161,8 @@ export interface AnalysisReport {
   speakers: SpeakerSummary[];
   speaker_turns: SpeakerTurn[];
   segments: TranscriptSegment[];
+  overlap_regions: OverlapRegion[];
+  separated_segments: SeparatedTranscriptSegment[];
   events: AudioEventItem[];
   timeline: TimelineEntry[];
   created_at: string;

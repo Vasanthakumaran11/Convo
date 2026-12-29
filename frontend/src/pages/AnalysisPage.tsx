@@ -105,7 +105,11 @@ export function AnalysisPage() {
             </div>
 
             {activeTab === "transcript" ? (
-              <TranscriptView segments={report.segments} />
+              <TranscriptView
+                segments={report.segments}
+                separatedSegments={report.separated_segments}
+                overlapRegions={report.overlap_regions}
+              />
             ) : (
               <UnifiedTimeline entries={report.timeline} />
             )}

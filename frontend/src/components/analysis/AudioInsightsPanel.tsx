@@ -27,6 +27,22 @@ export function AudioInsightsPanel({ report }: { report: AnalysisReport }) {
         {report.summary}
       </p>
 
+      {report.events && report.events.length > 0 && (
+        <div className="space-y-2 rounded-md border border-blue-100 bg-blue-50/50 p-3 dark:border-[#243227] dark:bg-[#060807]">
+          <span className="text-[11px] font-semibold tracking-wider text-blue-700 uppercase dark:text-[#76E05E]">
+            Environmental Sounds (PANNs CNN14 · {report.events.length})
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {report.events.slice(0, 8).map((ev) => (
+              <Badge key={ev.id} tone="warning">
+                {ev.label}
+                {ev.confidence != null ? ` (${Math.round(ev.confidence * 100)}%)` : ""}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2.5 pt-1">
         {(["txt", "json"] as const).map((fmt) => (
           <a

@@ -24,6 +24,8 @@ from app.services.diarization import (
     align_segments_with_speakers,
     build_speaker_segments,
 )
+from app.services.sound_events import SoundEventService
+from app.services.speech_separation import SpeechSeparationService
 from app.services.transcription import TranscriptionService
 from app.storage.base import StorageBackend
 
@@ -33,7 +35,7 @@ ProgressCallback = Callable[[str, float, str, str], None]
 
 
 class Phase1Pipeline:
-    """Executes Preprocessing -> Transcription -> Diarization -> Report."""
+    """Executes Preprocessing -> Transcription -> Diarization -> Phase 3 Separation & Sound Events -> Report."""
 
     def __init__(
         self,
@@ -41,11 +43,15 @@ class Phase1Pipeline:
         preprocessing: AudioPreprocessingService | None = None,
         transcription: TranscriptionService | None = None,
         diarization: DiarizationService | None = None,
+        separation: SpeechSeparationService | None = None,
+        sound_events: SoundEventService | None = None,
     ) -> None:
         self.storage = storage
         self.preprocessing = preprocessing or AudioPreprocessingService()
         self.transcription = transcription or TranscriptionService()
         self.diarization = diarization or DiarizationService()
+        self.separation = separation or SpeechSeparationService(transcription=self.transcription)
+        self.sound_events = sound_events or SoundEventService()
 
     def run(
         self,
@@ -173,18 +179,72 @@ class Phase1Pipeline:
                 )
         db.commit()
 
-        # Stage 4: Build & persist structured report
-        report_progress("finalizing", 88.0, "report_generation", "Building structured analysis report...")
+        # Stage 4: Overlapping Speech Separation (SepFormer WSJ02Mix) & Speaker Matching
+        report_progress(
+            "separating",
+            66.0,
+            "overlap_separation",
+            "Detecting & separating overlapping speech (SepFormer WSJ02Mix)...",
+        )
+        t_sep = time.perf_counter()
+        sep_result = self.separation.process_overlaps(
+            Path(norm_path),
+            turns=dia_result.turns,
+            language=cfg.get("language"),
+            enable_override=cfg.get("enable_overlap_separation"),
+        )
+        metrics["overlap_separation_seconds"] = round(time.perf_counter() - t_sep, 3)
+        metrics["overlap_regions_count"] = len(sep_result.overlap_regions)
+        metrics["separated_segments_count"] = len(sep_result.separated_segments)
+
+        # Stage 5: Environmental Sound Classification (PANNs CNN14)
+        report_progress(
+            "classifying_sounds",
+            80.0,
+            "sound_events",
+            "Classifying environmental & non-speech sounds (PANNs CNN14)...",
+        )
+        t_snd = time.perf_counter()
+        sound_result = self.sound_events.detect_events(
+            Path(norm_path),
+            enable_override=cfg.get("enable_sound_events"),
+        )
+        metrics["sound_events_seconds"] = round(time.perf_counter() - t_snd, 3)
+        metrics["sound_events_count"] = len(sound_result.events)
+
+        for ev in sound_result.events:
+            db.add(
+                AudioEvent(
+                    job_id=job.id,
+                    category=ev.category,
+                    label=ev.label,
+                    start_time=ev.start_time,
+                    end_time=ev.end_time,
+                    confidence=ev.confidence,
+                    source_type=ev.source_type,
+                    description=ev.description,
+                )
+            )
+        db.commit()
+
+        # Stage 6: Build & persist structured report
+        report_progress("finalizing", 92.0, "report_generation", "Building structured analysis report...")
         metrics["total_seconds"] = round(time.perf_counter() - t0, 3)
 
         word_count = len(stt_result.full_transcript.split())
         speaker_count = len(dia_result.speakers)
         duration_str = f"{audio.duration_seconds:.1f}s" if audio.duration_seconds else "unknown duration"
-        summary_text = (
+        summary_parts = [
             f"Transcribed {word_count} words across {len(stt_result.segments)} segments "
             f"({duration_str}, language: {stt_result.detected_language or 'unknown'})"
-            + (f" with {speaker_count} identified speakers." if speaker_count > 0 else ".")
-        )
+        ]
+        if speaker_count > 0:
+            summary_parts.append(f"with {speaker_count} identified speakers")
+        if sep_result.overlap_regions:
+            summary_parts.append(f"{len(sep_result.overlap_regions)} overlap region(s)")
+        if sound_result.events:
+            summary_parts.append(f"{len(sound_result.events)} environmental sound event(s)")
+        summary_text = ", ".join(summary_parts) + "."
 
         report = AnalysisReport(
             job_id=job.id,
@@ -218,7 +278,35 @@ class Phase1Pipeline:
                     }
                     for t in dia_result.turns
                 ],
-                "note": "Speech segments and pyannote speaker turns are verified model detections.",
+                "overlap_regions": [
+                    {
+                        "start_time": reg.start_time,
+                        "end_time": reg.end_time,
+                        "duration": reg.duration,
+                        "speaker_labels": reg.speaker_labels,
+                        "status": reg.status,
+                        "reason": reg.reason,
+                    }
+                    for reg in sep_result.overlap_regions
+                ],
+                "separated_segments": [
+                    {
+                        "overlap_index": sseg.overlap_index,
+                        "stream_name": sseg.stream_name,
+                        "start_time": sseg.start_time,
+                        "end_time": sseg.end_time,
+                        "text": sseg.text,
+                        "language": sseg.language,
+                        "confidence": sseg.confidence,
+                        "matched_speaker_label": sseg.matched_speaker_label,
+                        "match_status": sseg.match_status,
+                        "match_confidence": sseg.match_confidence,
+                        "source_type": sseg.source_type,
+                    }
+                    for sseg in sep_result.separated_segments
+                ],
+                "sound_events_count": len(sound_result.events),
+                "note": "Speech segments, pyannote speaker turns, SepFormer separated streams, and PANNs CNN14 sound events are verified model detections.",
             },
             inferred_interpretations_json={},
             processing_metrics_json=metrics,

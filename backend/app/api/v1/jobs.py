@@ -35,6 +35,8 @@ def create_job(
         model_config_json={
             "language": payload.language,
             "enable_diarization": payload.enable_diarization,
+            "enable_overlap_separation": payload.enable_overlap_separation,
+            "enable_sound_events": payload.enable_sound_events,
             "min_speakers": payload.min_speakers,
             "max_speakers": payload.max_speakers,
         },

@@ -77,6 +77,33 @@ class SpeakerRenameRequest(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=128)
 
 
+class OverlapRegionResponse(BaseModel):
+    """Detected simultaneous-speech interval from pyannote diarization."""
+
+    start_time: float
+    end_time: float
+    duration: float
+    speaker_labels: list[str] = Field(default_factory=list)
+    status: str  # "eligible" | "too_short" | "unsupported"
+    reason: str
+
+
+class SeparatedTranscriptResponse(BaseModel):
+    """Non-destructive separated-stream transcript segment."""
+
+    overlap_index: int
+    stream_name: str
+    start_time: float
+    end_time: float
+    text: str
+    language: str | None = None
+    confidence: float | None = None
+    matched_speaker_label: str | None = None
+    match_status: str  # "matched" | "uncertain"
+    match_confidence: float | None = None
+    source_type: str = "sepformer_wsj02mix"
+
+
 class AnalysisReportResponse(BaseModel):
     """Complete structured audio intelligence report."""
 
@@ -99,6 +126,8 @@ class AnalysisReportResponse(BaseModel):
     speakers: list[SpeakerSummaryResponse] = Field(default_factory=list)
     speaker_turns: list[SpeakerTurnResponse] = Field(default_factory=list)
     segments: list[TranscriptSegmentResponse] = Field(default_factory=list)
+    overlap_regions: list[OverlapRegionResponse] = Field(default_factory=list)
+    separated_segments: list[SeparatedTranscriptResponse] = Field(default_factory=list)
     events: list[AudioEventResponse] = Field(default_factory=list)
     timeline: list[TimelineEntry] = Field(default_factory=list)
     created_at: datetime
