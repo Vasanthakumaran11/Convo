@@ -19,23 +19,23 @@ export function HistoryTable({ items, onDelete, isDeleting }: HistoryTableProps)
   };
 
   return (
-    <Card className="overflow-hidden p-0">
+    <Card className="overflow-hidden p-0 dark:border-[#00FF6A]/25 dark:bg-gradient-to-br dark:from-[#171E19] dark:to-[#101512] dark:shadow-[0_0_24px_rgba(0,255,106,0.06)]">
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-blue-100 bg-blue-50/70 text-[11px] tracking-wider text-slate-500 uppercase dark:border-[#1A221D] dark:bg-[#090D0A] dark:text-zinc-500">
+        <table className="w-full text-left text-base">
+          <thead className="border-b border-blue-100 bg-blue-50/70 text-xs font-semibold tracking-wider text-slate-600 uppercase dark:border-[#00FF6A]/20 dark:bg-[#0D130F] dark:text-[#00FF6A]">
             <tr>
-              <th className="px-4 py-3">Recording</th>
-              <th className="px-4 py-3">Source</th>
-              <th className="px-4 py-3">Duration</th>
-              <th className="px-4 py-3">Size</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Actions</th>
+              <th className="px-5 py-4">Recording</th>
+              <th className="px-5 py-4">Source</th>
+              <th className="px-5 py-4">Duration</th>
+              <th className="px-5 py-4">Size</th>
+              <th className="px-5 py-4">Status</th>
+              <th className="px-5 py-4 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-blue-50 dark:divide-[#151C17]">
+          <tbody className="divide-y divide-blue-50 dark:divide-[#00FF6A]/10">
             {items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-500 dark:text-zinc-500">
+                <td colSpan={6} className="px-5 py-12 text-center text-base text-slate-500 dark:text-zinc-400">
                   No audio recordings uploaded yet.
                 </td>
               </tr>
@@ -43,31 +43,35 @@ export function HistoryTable({ items, onDelete, isDeleting }: HistoryTableProps)
               items.map((item) => (
                 <tr
                   key={item.id}
-                  className="transition-colors hover:bg-blue-50/50 dark:hover:bg-[#0E1410]"
+                  className="transition-colors hover:bg-blue-50/50 dark:hover:bg-[#00FF6A]/[0.05]"
                 >
-                  <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
+                  <td className="px-5 py-4 font-medium text-slate-900 dark:text-white">
                     {item.original_filename}
                   </td>
-                  <td className="px-4 py-3 capitalize text-slate-600 dark:text-zinc-400">
+                  <td className="px-5 py-4 capitalize text-slate-600 dark:text-zinc-300">
                     {item.source_type}
                   </td>
-                  <td className="px-4 py-3 font-mono text-slate-700 dark:text-zinc-300">
+                  <td className="px-5 py-4 font-mono text-slate-700 dark:text-zinc-200">
                     {formatTimestamp(item.duration_seconds)}
                   </td>
-                  <td className="px-4 py-3 text-slate-500 dark:text-zinc-500">
+                  <td className="px-5 py-4 text-slate-500 dark:text-zinc-400">
                     {formatFileSize(item.file_size_bytes)}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-5 py-4">
                     <Badge tone={statusTone(item.latest_job_status)}>
                       {item.latest_job_status || "uploaded"}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-5 py-4 text-right">
                     <div className="inline-flex items-center gap-2">
                       {item.latest_job_id && (
                         <Link to={`/analysis/${item.id}/${item.latest_job_id}`}>
-                          <Button size="sm" variant="secondary">
-                            View <ArrowUpRight className="h-3.5 w-3.5 text-blue-600 dark:text-[#76E05E]" />
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="dark:border-[#00FF6A]/30 dark:bg-[#0D130F] dark:text-zinc-100 dark:hover:border-[#00FF6A]/70 dark:hover:text-[#00FF6A]"
+                          >
+                            View <ArrowUpRight className="h-3.5 w-3.5 text-blue-600 dark:text-[#00FF6A]" />
                           </Button>
                         </Link>
                       )}

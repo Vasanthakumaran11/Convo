@@ -10,7 +10,7 @@ function hexPoints(cx: number, cy: number, r: number): string {
   }).join(" ");
 }
 
-export function HexagonHeroBackdrop() {
+export function HexagonHeroBackdrop({ className = "absolute inset-0 h-full w-full" }: { className?: string }) {
   const theme = useThemeStore((s) => s.theme);
   const isDark = theme === "dark";
 
@@ -19,15 +19,25 @@ export function HexagonHeroBackdrop() {
   const recessedFill = isDark ? "#171918" : "#CFE2FF";
   const neonStart = isDark ? "#00FF6A" : "#2563EB";
   const neonEnd = isDark ? "#00E1B4" : "#38BDF8";
+  const gridStroke = isDark ? "rgba(0, 255, 106, 0.06)" : "rgba(37, 99, 235, 0.07)";
 
   return (
     <svg
       viewBox="0 0 900 520"
       preserveAspectRatio="xMidYMid slice"
-      className="pointer-events-none absolute inset-0 h-full w-full select-none"
+      className={`pointer-events-none select-none ${className}`}
       aria-hidden="true"
     >
       <defs>
+        <pattern id="hexTilePattern" width="60" height="52" patternUnits="userSpaceOnUse">
+          <polygon
+            points="15,1 45,1 59,26 45,51 15,51 1,26"
+            fill="none"
+            stroke={gridStroke}
+            strokeWidth="0.8"
+          />
+        </pattern>
+
         <linearGradient id="hexNeonGrad" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor={neonStart} />
           <stop offset="100%" stopColor={neonEnd} />
@@ -58,6 +68,9 @@ export function HexagonHeroBackdrop() {
           />
         </filter>
       </defs>
+
+      {/* Subtle full-canvas hexagonal mesh */}
+      <rect width="900" height="520" fill="url(#hexTilePattern)" />
 
       {/* Recessed dark background hexagons */}
       <polygon points={hexPoints(650, 95, 118)} fill={recessedFill} />

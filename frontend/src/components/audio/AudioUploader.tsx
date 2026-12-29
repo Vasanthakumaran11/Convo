@@ -27,12 +27,12 @@ export function AudioUploader({ onFileSelected, isUploading }: AudioUploaderProp
   };
 
   return (
-    <Card className="flex flex-col justify-between gap-4">
+    <Card className="flex h-full flex-col justify-between gap-5 p-6 dark:border-[#00FF6A]/25 dark:bg-gradient-to-br dark:from-[#171E19] dark:to-[#101512] dark:shadow-[0_0_24px_rgba(0,255,106,0.06)]">
       <div>
-        <h2 className="text-base font-medium text-slate-900 dark:text-white">
+        <h2 className="text-lg font-medium text-slate-900 dark:text-white">
           Upload Audio Recording
         </h2>
-        <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+        <p className="mt-1 text-xs text-slate-500 dark:text-zinc-300">
           All audio & media formats supported via FFmpeg (WAV, MP3, M4A, FLAC, OGG, WMA, AIFF, OPUS, WEBM, MP4, etc.) up to 500 MB.
         </p>
       </div>
@@ -50,10 +50,10 @@ export function AudioUploader({ onFileSelected, isUploading }: AudioUploaderProp
         }}
         onClick={() => inputRef.current?.click()}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed px-4 py-9 text-center transition-colors",
+          "flex min-h-[220px] flex-1 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed px-6 py-14 text-center transition-colors",
           isDragging
-            ? "border-blue-500 bg-blue-50 dark:border-[#76E05E] dark:bg-[#76E05E]/10"
-            : "border-blue-200 bg-[#F8FBFF] hover:border-blue-400 dark:border-[#25322A] dark:bg-[#060807]/80 dark:hover:border-[#76E05E]/50"
+            ? "border-blue-500 bg-blue-50 dark:border-[#00FF6A] dark:bg-[#00FF6A]/10"
+            : "border-blue-200 bg-[#F8FBFF] hover:border-blue-400 dark:border-[#00FF6A]/35 dark:bg-[#0B100D]/90 dark:hover:border-[#00FF6A]/75"
         )}
       >
         <input
@@ -63,24 +63,24 @@ export function AudioUploader({ onFileSelected, isUploading }: AudioUploaderProp
           className="hidden"
           onChange={(e) => handleFiles(e.target.files)}
         />
-        <UploadCloud className="mb-2.5 h-7 w-7 text-blue-600 dark:text-[#76E05E]" />
-        <p className="text-sm font-medium text-slate-800 dark:text-zinc-200">
+        <UploadCloud className="mb-3 h-9 w-9 text-blue-600 dark:text-[#00FF6A]" />
+        <p className="text-base font-medium text-slate-800 dark:text-zinc-100">
           Click to browse or drag & drop an audio file
         </p>
-        <p className="mt-1 text-[11px] tracking-wide text-slate-500 uppercase dark:text-zinc-500">
+        <p className="mt-1.5 text-xs tracking-wide text-slate-500 uppercase dark:text-zinc-400">
           100% Local Inference
         </p>
       </div>
 
       {selectedFile && (
-        <div className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50/50 px-3 py-2.5 dark:border-[#1E2922] dark:bg-[#060807]">
+        <div className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50/50 px-3 py-2.5 dark:border-[#00FF6A]/30 dark:bg-[#0B100D]">
           <div className="flex items-center gap-2.5 overflow-hidden">
-            <FileAudio className="h-4 w-4 shrink-0 text-blue-600 dark:text-[#76E05E]" />
+            <FileAudio className="h-4 w-4 shrink-0 text-blue-600 dark:text-[#00FF6A]" />
             <div className="truncate">
               <p className="truncate text-sm font-medium text-slate-900 dark:text-zinc-100">
                 {selectedFile.name}
               </p>
-              <p className="text-xs text-slate-500 dark:text-zinc-500">
+              <p className="text-xs text-slate-500 dark:text-zinc-400">
                 {formatFileSize(selectedFile.size)}
               </p>
             </div>

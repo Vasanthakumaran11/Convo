@@ -74,27 +74,32 @@ export function MicRecorder({ onRecordingReady, isUploading }: MicRecorderProps)
   };
 
   return (
-    <Card className="flex flex-col justify-between gap-4">
+    <Card className="flex h-full flex-col justify-between gap-5 p-6 dark:border-[#00FF6A]/25 dark:bg-gradient-to-br dark:from-[#171E19] dark:to-[#101512] dark:shadow-[0_0_24px_rgba(0,255,106,0.06)]">
       <div>
-        <h2 className="text-base font-medium text-slate-900 dark:text-white">
+        <h2 className="text-lg font-medium text-slate-900 dark:text-white">
           Microphone Recording
         </h2>
-        <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+        <p className="mt-1 text-xs text-slate-500 dark:text-zinc-300">
           Capture live speech and ambient acoustics directly in your browser.
         </p>
       </div>
 
-      <div className="flex flex-col items-center justify-center rounded-md border border-blue-100 bg-[#F8FBFF] py-8 dark:border-[#1B241E] dark:bg-[#060807]/80">
+      <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-blue-100 bg-[#F8FBFF] py-10 dark:border-[#00FF6A]/25 dark:bg-[#0B100D]/90">
         <div className="mb-3 flex items-center gap-2 font-mono text-2xl font-medium text-slate-900 dark:text-white">
           {recording && (
-            <span className="h-2 w-2 animate-pulse rounded-full bg-blue-600 dark:bg-[#76E05E]" />
+            <span className="h-2 w-2 animate-pulse rounded-full bg-blue-600 dark:bg-[#00FF6A]" />
           )}
           {formatTimestamp(elapsed)}
         </div>
 
         {!recording ? (
-          <Button onClick={startRecording} disabled={isUploading} variant="outline-accent">
-            <Mic className="h-4 w-4 text-blue-600 dark:text-[#76E05E]" />
+          <Button
+            onClick={startRecording}
+            disabled={isUploading}
+            variant="outline-accent"
+            className="dark:border-[#00FF6A]/50 dark:text-[#00FF6A] dark:hover:border-[#00FF6A] dark:hover:bg-[#00FF6A]/10"
+          >
+            <Mic className="h-4 w-4 text-blue-600 dark:text-[#00FF6A]" />
             Start Recording
           </Button>
         ) : (
@@ -108,7 +113,7 @@ export function MicRecorder({ onRecordingReady, isUploading }: MicRecorderProps)
       </div>
 
       {recordedFile && (
-        <div className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50/50 px-3 py-2.5 dark:border-[#1E2922] dark:bg-[#060807]">
+        <div className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50/50 px-3 py-2.5 dark:border-[#00FF6A]/30 dark:bg-[#0B100D]">
           <span className="truncate text-sm text-slate-800 dark:text-zinc-200">
             {recordedFile.name}
           </span>
