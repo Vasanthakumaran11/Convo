@@ -3,7 +3,6 @@ import type {
   AnalysisReport,
   AudioFileItem,
   AudioListResponse,
-  AudioQuestionResponse,
   HealthStatus,
   ModelInfo,
   ProcessingJob,
@@ -51,7 +50,6 @@ export const apiClient = {
   createJob: (payload: {
     audio_file_id: string;
     language?: string | null;
-    enable_audio_understanding?: boolean | null;
     enable_diarization?: boolean | null;
     min_speakers?: number | null;
     max_speakers?: number | null;
@@ -72,13 +70,6 @@ export const apiClient = {
 
   getExportUrl: (jobId: string, format: "json" | "txt") =>
     `${API_BASE}/reports/by-job/${jobId}/export?format=${format}`,
-
-  askEureka: (jobId: string, question: string) =>
-    request<AudioQuestionResponse>(`/reports/by-job/${jobId}/ask`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
-    }),
 
   renameSpeaker: (jobId: string, speakerId: string, displayName: string) =>
     request<SpeakerSummary>(`/reports/by-job/${jobId}/speakers/${speakerId}`, {

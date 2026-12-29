@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AudioInsightsPanel } from "@/components/analysis/AudioInsightsPanel";
-import { EurekaBot } from "@/components/analysis/EurekaBot";
 import { JobProgressBanner } from "@/components/analysis/JobProgressBanner";
 import { TranscriptView } from "@/components/analysis/TranscriptView";
 import { UnifiedTimeline } from "@/components/analysis/UnifiedTimeline";
@@ -115,8 +114,6 @@ export function AnalysisPage() {
           <div className="lg:col-span-5">
             <AudioInsightsPanel report={report} />
           </div>
-
-          <EurekaBot jobId={jobId} />
         </div>
       )}
     </div>

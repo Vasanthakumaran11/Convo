@@ -65,9 +65,6 @@ class ModelManager:
         self.settings = settings or get_settings()
         self._lock = threading.Lock()
         self._whisper_model: Any = None
-        self._eureka_model: Any = None
-        self._eureka_tokenizer: Any = None
-        self._eureka_feature_extractor: Any = None
         self._pyannote_pipeline: Any = None
         self._configure_hf_environment()
 
@@ -106,23 +103,6 @@ class ModelManager:
             self._whisper_model = None
             self._clear_cuda_cache()
 
-    def unload_eureka_audio(self) -> None:
-        """Unload Eureka-Audio-Instruct from memory/VRAM."""
-        if (
-            self._eureka_model is not None
-            or self._eureka_tokenizer is not None
-            or self._eureka_feature_extractor is not None
-        ):
-            logger.info("Unloading Eureka-Audio model to free memory.")
-            try:
-                self._eureka_model.to("cpu")
-            except Exception:
-                pass
-            self._eureka_model = None
-            self._eureka_tokenizer = None
-            self._eureka_feature_extractor = None
-            self._clear_cuda_cache()
-
     def unload_pyannote(self) -> None:
         """Unload pyannote diarization pipeline from memory/VRAM."""
         if self._pyannote_pipeline is not None:
@@ -143,7 +123,6 @@ class ModelManager:
                 return self._whisper_model
 
             if self.settings.low_vram_mode:
-                self.unload_eureka_audio()
                 self.unload_pyannote()
 
             hw = self.get_hardware_info()
@@ -173,124 +152,6 @@ class ModelManager:
                     f"Failed to load faster-whisper model '{self.settings.whisper_model_size}': {exc}"
                 ) from exc
 
-    def get_eureka_audio_model(self) -> tuple[Any, Any, Any]:
-        """Load and return (tokenizer, feature_extractor, model) for Eureka-Audio-Instruct."""
-        with self._lock:
-            if (
-                self._eureka_model is not None
-                and self._eureka_tokenizer is not None
-                and self._eureka_feature_extractor is not None
-            ):
-                return self._eureka_tokenizer, self._eureka_feature_extractor, self._eureka_model
-
-            if self.settings.low_vram_mode:
-                self.unload_whisper()
-                self.unload_pyannote()
-
-            hw = self.get_hardware_info()
-            model_id = self.settings.eureka_audio_model_id
-            cache_dir = str(self.settings.model_cache_dir.resolve())
-
-            logger.info("Loading Eureka-Audio model '%s' on device='%s'", model_id, hw.device)
-            try:
-                import torch
-                from transformers import (
-                    AutoConfig,
-                    AutoModelForCausalLM,
-                    AutoTokenizer,
-                    WhisperFeatureExtractor,
-                )
-
-                tokenizer = AutoTokenizer.from_pretrained(
-                    model_id,
-                    cache_dir=cache_dir,
-                    local_files_only=self.settings.hf_hub_offline,
-                    trust_remote_code=True,
-                )
-                feature_extractor = WhisperFeatureExtractor.from_pretrained(
-                    model_id,
-                    cache_dir=cache_dir,
-                    local_files_only=self.settings.hf_hub_offline,
-                )
-
-                config = AutoConfig.from_pretrained(
-                    model_id,
-                    cache_dir=cache_dir,
-                    local_files_only=self.settings.hf_hub_offline,
-                    trust_remote_code=True,
-                )
-                # Use eager/sdpa attention when flash_attn is not installed (e.g. Windows)
-                has_flash_attn = True
-                try:
-                    import flash_attn  # noqa: F401
-                except ImportError:
-                    has_flash_attn = False
-
-                attn_impl = "flash_attention_2" if has_flash_attn else "eager"
-                if not has_flash_attn and hasattr(config, "_attn_implementation"):
-                    config._attn_implementation = "eager"
-
-                load_kwargs: dict[str, Any] = {
-                    "config": config,
-                    "attn_implementation": attn_impl,
-                    "cache_dir": cache_dir,
-                    "local_files_only": self.settings.hf_hub_offline,
-                    "trust_remote_code": True,
-                    "low_cpu_mem_usage": True,
-                }
-
-                if hw.device == "cuda":
-                    load_kwargs["torch_dtype"] = (
-                        torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-                    )
-                else:
-                    load_kwargs["torch_dtype"] = torch.float32
-
-                if not has_flash_attn:
-                    # modeling_eureka_audio.py hardcodes flash_attention_2 for its internal
-                    # Qwen3 backbone and WhisperEncoder; fallback to sdpa when flash_attn is absent.
-                    from transformers import WhisperConfig
-                    from transformers.modeling_utils import PreTrainedModel
-
-                    if not hasattr(PreTrainedModel, "all_tied_weights_keys"):
-                        PreTrainedModel.all_tied_weights_keys = {}
-
-                    orig_from_config = AutoModelForCausalLM.from_config
-                    orig_whisper_setattr = WhisperConfig.__setattr__
-
-                    def _patched_from_config(cfg, *args, **kwargs):
-                        if kwargs.get("attn_implementation") == "flash_attention_2":
-                            kwargs["attn_implementation"] = "sdpa"
-                        return orig_from_config(cfg, *args, **kwargs)
-
-                    def _patched_whisper_setattr(self_cfg, name, value):
-                        if name == "_attn_implementation" and value == "flash_attention_2":
-                            value = "sdpa"
-                        orig_whisper_setattr(self_cfg, name, value)
-
-                    AutoModelForCausalLM.from_config = _patched_from_config
-                    WhisperConfig.__setattr__ = _patched_whisper_setattr
-                    try:
-                        model = AutoModelForCausalLM.from_pretrained(model_id, **load_kwargs)
-                    finally:
-                        AutoModelForCausalLM.from_config = orig_from_config
-                        WhisperConfig.__setattr__ = orig_whisper_setattr
-                else:
-                    model = AutoModelForCausalLM.from_pretrained(model_id, **load_kwargs)
-
-                if hw.device == "cuda":
-                    model = model.to("cuda")
-                model.eval()
-
-                self._eureka_tokenizer = tokenizer
-                self._eureka_feature_extractor = feature_extractor
-                self._eureka_model = model
-                return tokenizer, feature_extractor, model
-            except Exception as exc:
-                raise ModelInferenceError(
-                    f"Failed to load Eureka-Audio model '{model_id}': {exc}"
-                ) from exc
-
     def get_pyannote_pipeline(self) -> Any:
         """Load and return pyannote.audio speaker diarization pipeline."""
         with self._lock:
@@ -299,7 +160,6 @@ class ModelManager:
 
             if self.settings.low_vram_mode:
                 self.unload_whisper()
-                self.unload_eureka_audio()
 
             hw = self.get_hardware_info()
             model_id = self.settings.diarization_model_id
@@ -342,14 +202,6 @@ class ModelManager:
                 loaded=self._pyannote_pipeline is not None,
                 device=hw.device,
                 notes="offline cached" if self.settings.hf_hub_offline else "online/cached",
-            ),
-            ModelInfo(
-                name="Audio Understanding (Eureka-Audio-Instruct)",
-                model_id=self.settings.eureka_audio_model_id,
-                enabled=self.settings.enable_audio_understanding,
-                loaded=self._eureka_model is not None,
-                device=hw.device,
-                notes=f"1.7B ALM · low_vram={self.settings.low_vram_mode}",
             ),
         ]
 

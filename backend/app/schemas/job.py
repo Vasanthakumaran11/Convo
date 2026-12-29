@@ -12,11 +12,8 @@ class JobCreateRequest(BaseModel):
     language: str | None = Field(
         default=None, description="Optional ISO-639-1 language code; auto-detected if omitted."
     )
-    enable_audio_understanding: bool | None = Field(
-        default=None, description="Override server default for Eureka-Audio-Instruct analysis."
-    )
     enable_diarization: bool | None = Field(
-        default=None, description="Override server default for CAM++ speaker diarization."
+        default=None, description="Override server default for pyannote.audio speaker diarization."
     )
     min_speakers: int | None = Field(default=None, ge=1, le=20)
     max_speakers: int | None = Field(default=None, ge=1, le=20)

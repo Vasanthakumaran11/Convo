@@ -4,7 +4,6 @@ import io
 from pathlib import Path
 
 from app.db.models import AudioFile, ProcessingJob
-from app.services.audio_understanding import AudioUnderstandingResult
 from app.services.diarization import (
     DiarizationResult,
     DiarizationService,
@@ -94,15 +93,6 @@ def test_pipeline_with_mocked_diarization_and_speaker_rename(test_db_session, tm
                 ],
             )
 
-    class _MockUnderstand:
-        def analyze(self, wav_path: Path, transcript_text: str, enable_override=None):
-            return AudioUnderstandingResult(
-                enabled=False,
-                audio_description="Disabled",
-                summary="Summary",
-                acoustic_environment="N/A",
-            )
-
     wav_bytes = make_wav_bytes(duration_sec=2.5)
     key = tmp_storage.save_file(io.BytesIO(wav_bytes), "raw/dia_test.wav")
     audio = AudioFile(
@@ -123,7 +113,6 @@ def test_pipeline_with_mocked_diarization_and_speaker_rename(test_db_session, tm
         storage=tmp_storage,
         transcription=_MockSTT(),
         diarization=_MockDia(),
-        understanding=_MockUnderstand(),
     ).run(db=test_db_session, job=job, audio=audio)
 
     test_db_session.refresh(job)

@@ -34,7 +34,6 @@ def create_job(
         status_message="Job queued for processing.",
         model_config_json={
             "language": payload.language,
-            "enable_audio_understanding": payload.enable_audio_understanding,
             "enable_diarization": payload.enable_diarization,
             "min_speakers": payload.min_speakers,
             "max_speakers": payload.max_speakers,

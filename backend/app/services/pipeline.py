@@ -19,7 +19,6 @@ from app.db.models import (
     TranscriptSegment,
 )
 from app.services.audio_preprocessing import AudioPreprocessingService
-from app.services.audio_understanding import AudioUnderstandingService
 from app.services.diarization import (
     DiarizationService,
     align_segments_with_speakers,
@@ -34,7 +33,7 @@ ProgressCallback = Callable[[str, float, str, str], None]
 
 
 class Phase1Pipeline:
-    """Executes Preprocessing -> Transcription -> Diarization -> Understanding -> Report."""
+    """Executes Preprocessing -> Transcription -> Diarization -> Report."""
 
     def __init__(
         self,
@@ -42,13 +41,11 @@ class Phase1Pipeline:
         preprocessing: AudioPreprocessingService | None = None,
         transcription: TranscriptionService | None = None,
         diarization: DiarizationService | None = None,
-        understanding: AudioUnderstandingService | None = None,
     ) -> None:
         self.storage = storage
         self.preprocessing = preprocessing or AudioPreprocessingService()
         self.transcription = transcription or TranscriptionService()
         self.diarization = diarization or DiarizationService()
-        self.understanding = understanding or AudioUnderstandingService()
 
     def run(
         self,
@@ -176,48 +173,27 @@ class Phase1Pipeline:
                 )
         db.commit()
 
-        # Stage 4: Holistic Audio Understanding (Eureka-Audio-Instruct)
-        report_progress(
-            "understanding",
-            72.0,
-            "audio_understanding",
-            "Analyzing acoustic context and non-speech events (Eureka-Audio-Instruct)...",
-        )
-        t_eureka = time.perf_counter()
-        eureka_result = self.understanding.analyze(
-            Path(norm_path),
-            transcript_text=stt_result.full_transcript,
-            enable_override=cfg.get("enable_audio_understanding"),
-        )
-        metrics["audio_understanding_seconds"] = round(time.perf_counter() - t_eureka, 3)
-        metrics["audio_understanding_enabled"] = eureka_result.enabled
-
-        for ev in eureka_result.events:
-            db.add(
-                AudioEvent(
-                    job_id=job.id,
-                    category=ev.category,
-                    label=ev.label,
-                    start_time=ev.start_time,
-                    end_time=ev.end_time,
-                    confidence=None,
-                    source_type="model_interpretation",
-                    description=ev.description,
-                )
-            )
-
-        # Stage 5: Build & persist structured report
-        report_progress("finalizing", 92.0, "report_generation", "Building structured analysis report...")
+        # Stage 4: Build & persist structured report
+        report_progress("finalizing", 88.0, "report_generation", "Building structured analysis report...")
         metrics["total_seconds"] = round(time.perf_counter() - t0, 3)
+
+        word_count = len(stt_result.full_transcript.split())
+        speaker_count = len(dia_result.speakers)
+        duration_str = f"{audio.duration_seconds:.1f}s" if audio.duration_seconds else "unknown duration"
+        summary_text = (
+            f"Transcribed {word_count} words across {len(stt_result.segments)} segments "
+            f"({duration_str}, language: {stt_result.detected_language or 'unknown'})"
+            + (f" with {speaker_count} identified speakers." if speaker_count > 0 else ".")
+        )
 
         report = AnalysisReport(
             job_id=job.id,
             detected_language=stt_result.detected_language,
             language_probability=stt_result.language_probability,
             full_transcript=stt_result.full_transcript,
-            audio_description=eureka_result.audio_description,
-            summary=eureka_result.summary,
-            acoustic_environment=eureka_result.acoustic_environment,
+            audio_description=summary_text,
+            summary=summary_text,
+            acoustic_environment=None,
             verified_detections_json={
                 "speech_segments_count": len(stt_result.segments),
                 "detected_language": stt_result.detected_language,
@@ -244,13 +220,7 @@ class Phase1Pipeline:
                 ],
                 "note": "Speech segments and pyannote speaker turns are verified model detections.",
             },
-            inferred_interpretations_json={
-                "model": "Eureka-Audio-Instruct" if eureka_result.enabled else "disabled",
-                "acoustic_environment": eureka_result.acoustic_environment,
-                "events_count": len(eureka_result.events),
-                "error_note": eureka_result.error_note,
-                "note": "Acoustic descriptions are model interpretations and not deterministic event classifications.",
-            },
+            inferred_interpretations_json={},
             processing_metrics_json=metrics,
         )
         db.add(report)

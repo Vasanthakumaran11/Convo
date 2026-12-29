@@ -70,12 +70,6 @@ class Settings(BaseSettings):
     whisper_vad_filter: bool = True
     whisper_segment_interval_seconds: float = Field(default=5.0, ge=1.0, le=60.0)
 
-    # Phase 1: Audio Understanding (Eureka-Audio-Instruct)
-    enable_audio_understanding: bool = True
-    eureka_audio_model_id: str = "cslys1999/Eureka-Audio-Instruct"
-    eureka_quantization: Literal["auto", "4bit", "none"] = "auto"
-    eureka_chunk_seconds: int = Field(default=30, ge=5, le=30)
-
     # Phase 2: Speaker Diarization (pyannote.audio)
     enable_diarization: bool = True
     diarization_model_id: str = "pyannote/speaker-diarization-3.1"

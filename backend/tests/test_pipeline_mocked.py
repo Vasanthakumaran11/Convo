@@ -4,7 +4,6 @@ import io
 from pathlib import Path
 
 from app.db.models import AudioFile, ProcessingJob
-from app.services.audio_understanding import AudioUnderstandingResult, InterpretedAudioEvent
 from app.services.diarization import DiarizationResult
 from app.services.pipeline import Phase1Pipeline
 from app.services.report_service import ReportService
@@ -27,26 +26,6 @@ class _MockTranscriptionService:
                     text="Hello team, let's begin the review.",
                     language=language or "en",
                     confidence=0.95,
-                )
-            ],
-        )
-
-
-class _MockUnderstandingService:
-    def analyze(self, wav_path: Path, transcript_text: str, enable_override=None):
-        assert wav_path.is_file()
-        return AudioUnderstandingResult(
-            enabled=True,
-            audio_description="[0.0s - 2.5s] Quiet indoor room with clear speech.",
-            summary="Short indoor speech clip.",
-            acoustic_environment="Quiet indoor room",
-            events=[
-                InterpretedAudioEvent(
-                    category="contextual_observation",
-                    label="Audio Window 0s-2s",
-                    start_time=0.0,
-                    end_time=2.5,
-                    description="Quiet indoor room with clear speech.",
                 )
             ],
         )
@@ -79,7 +58,6 @@ def test_phase1_pipeline_and_report_export(test_db_session, tmp_storage):
         storage=tmp_storage,
         transcription=_MockTranscriptionService(),
         diarization=_MockDiarizationService(),
-        understanding=_MockUnderstandingService(),
     )
     pipeline.run(db=test_db_session, job=job, audio=audio)
 
@@ -89,11 +67,10 @@ def test_phase1_pipeline_and_report_export(test_db_session, tmp_storage):
     assert job.report is not None
     assert job.report.detected_language == "en"
     assert len(job.segments) == 1
-    assert len(job.events) == 1
 
     report_svc = ReportService()
     resp = report_svc.build_report_response(job=job, audio=audio, report=job.report)
-    assert len(resp.timeline) == 2
+    assert len(resp.timeline) == 1
     srt_text, _, srt_name = report_svc.export_report(resp, "srt")
     assert srt_name == "test_pipe.srt"
     assert "Hello team, let's begin the review." in srt_text

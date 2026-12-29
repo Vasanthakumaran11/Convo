@@ -142,9 +142,3 @@ export interface AnalysisReport {
   timeline: TimelineEntry[];
   created_at: string;
 }
-
-export interface AudioQuestionResponse {
-  question: string;
-  answer: string;
-  model: string;
-}

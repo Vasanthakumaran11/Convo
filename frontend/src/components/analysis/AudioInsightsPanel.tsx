@@ -27,18 +27,6 @@ export function AudioInsightsPanel({ report }: { report: AnalysisReport }) {
         {report.summary}
       </p>
 
-      <div className="rounded-md border border-blue-100 bg-blue-50/50 p-3.5 dark:border-[#243227] dark:bg-[#060807]">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-semibold tracking-wider text-blue-700 uppercase dark:text-[#76E05E]">
-            Eureka-Audio-Instruct Acoustic Understanding (Inferred)
-          </span>
-          <Badge tone="warning">Model Interpretation</Badge>
-        </div>
-        <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700 dark:text-zinc-300">
-          {report.audio_description}
-        </p>
-      </div>
-
       <div className="flex flex-wrap items-center gap-2.5 pt-1">
         {(["txt", "json"] as const).map((fmt) => (
           <a
